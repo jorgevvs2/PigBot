@@ -135,20 +135,41 @@ CPF ***.456.789-**
 ID da transação
 {PIX_ID}"""
 
-@pytest.mark.parametrize(("text", "expected"), [
-    ("R$ 47,90", ["47.90"]), ("R$\n1.234,56", ["1234.56"]), ("R$ 50", ["50"]),
-    ("8,05", ["8.05"]), ("CNPJ 12.345.678/0001-90", []), ("CPF 123.456.789-00", []),
-    ("14:35:12", []), (PIX_ID, []),
-])
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("R$ 47,90", ["47.90"]),
+        ("R$\n1.234,56", ["1234.56"]),
+        ("R$ 50", ["50"]),
+        ("8,05", ["8.05"]),
+        ("CNPJ 12.345.678/0001-90", []),
+        ("CPF 123.456.789-00", []),
+        ("14:35:12", []),
+        (PIX_ID, []),
+    ],
+)
 def test_find_money(text, expected): ...
 
-@pytest.mark.parametrize("text", [
-    "30 DEZ 2026", "30/12/2026", "30/12/26", "30-12-2026", "30/dez/2026",
-    "30 de dezembro de 2026", "2026-12-30",
-])
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "30 DEZ 2026",
+        "30/12/2026",
+        "30/12/26",
+        "30-12-2026",
+        "30/dez/2026",
+        "30 de dezembro de 2026",
+        "2026-12-30",
+    ],
+)
 def test_find_full_dates(text):
     assert find_full_dates(text) == {date(2026, 12, 30)}
+
+
 # Vazio para "30 DEZ" e "30/12" (sem ano) e para "31/02/2026".
+
 
 def test_find_pix_id():
     assert find_pix_id(TRANSCRIPT) == PIX_ID
@@ -156,17 +177,32 @@ def test_find_pix_id():
     assert find_pix_id(PIX_ID[:-1]) is None
     assert find_pix_id(PIX_ID + "9") is None
 
-@pytest.mark.parametrize(("text", "reason"), [
-    ("VAZIO", "not_pix"), ("", "not_pix"), ("Nota fiscal R$ 10,00", "not_pix"),
-    ("Pix recebido\nR$ 10,00", "received"), ("Pix\nVocê recebeu R$ 10,00", "received"),
-    ("Transferência recebida\n" + PIX_ID, "received"),
-    ("Pix agendado\nR$ 10,00", "scheduled"), ("Pix\nAgendado para 05/01/2027", "scheduled"),
-])
+
+@pytest.mark.parametrize(
+    ("text", "reason"),
+    [
+        ("VAZIO", "not_pix"),
+        ("", "not_pix"),
+        ("Nota fiscal R$ 10,00", "not_pix"),
+        ("Pix recebido\nR$ 10,00", "received"),
+        ("Pix\nVocê recebeu R$ 10,00", "received"),
+        ("Transferência recebida\n" + PIX_ID, "received"),
+        ("Pix agendado\nR$ 10,00", "scheduled"),
+        ("Pix\nAgendado para 05/01/2027", "scheduled"),
+    ],
+)
 def test_refused_kinds(text, reason): ...
 
-@pytest.mark.parametrize("text", [
-    TRANSCRIPT, "Pix enviado\nQuem recebeu\nJoão", "Pix recebido por João", "Comprovante Pix\nRecebido por João",
-])
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        TRANSCRIPT,
+        "Pix enviado\nQuem recebeu\nJoão",
+        "Pix recebido por João",
+        "Comprovante Pix\nRecebido por João",
+    ],
+)
 def test_sent_pix_is_accepted(text):
     check_kind(text)
 ```

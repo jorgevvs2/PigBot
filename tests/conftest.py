@@ -31,7 +31,9 @@ def engine() -> Iterator[Engine]:
     if configured is None:
         pytest.fail("Defina DATABASE_URL no .env para rodar os testes de banco.")
     url = make_url(configured.get_secret_value())
-    test_url = url.set(database=f"{url.database}_test")
+    # Lets groups of tests run side by side, each with its own database.
+    suffix = os.environ.get("TEST_DB_SUFFIX", "")
+    test_url = url.set(database=f"{url.database}_test{suffix}")
     admin = create_engine(url, isolation_level="AUTOCOMMIT", connect_args={"connect_timeout": 5})
     try:
         with admin.connect() as connection:
