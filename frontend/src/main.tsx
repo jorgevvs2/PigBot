@@ -5,9 +5,10 @@ import "./styles.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter } from "react-router";
+import { BrowserRouter, HashRouter } from "react-router";
 import { ApiError } from "./api";
 import { App } from "./App";
+import { DEMO } from "./demo";
 import { restoreMotion } from "./motion";
 
 const queryClient = new QueryClient({
@@ -21,12 +22,15 @@ const queryClient = new QueryClient({
 
 restoreMotion();
 
+// GitHub Pages only serves files, so the routes of the demo stay after the "#".
+const Router = DEMO ? HashRouter : BrowserRouter;
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
+      <Router>
         <App />
-      </BrowserRouter>
+      </Router>
     </QueryClientProvider>
   </StrictMode>,
 );

@@ -1,4 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { showToast } from "./components/Toast";
+import { DEMO, demoFetch } from "./demo";
 import { today } from "./format";
 
 export type Kind =
@@ -195,11 +197,13 @@ function errorMessage(body: unknown): string {
 async function call(method: string, path: string, body?: unknown): Promise<Response> {
   let response: Response;
   try {
-    response = await fetch(`/api/${path}`, {
-      method,
-      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-      body: body === undefined || body instanceof Blob ? body : JSON.stringify(body),
-    });
+    response = DEMO
+      ? await demoFetch(method, path)
+      : await fetch(`/api/${path}`, {
+          method,
+          headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+          body: body === undefined || body instanceof Blob ? body : JSON.stringify(body),
+        });
   } catch {
     throw new ApiError(0, "Sem conexão com o servidor.");
   }
@@ -243,6 +247,8 @@ export function useChange() {
   const client = useQueryClient();
   return useMutation<unknown, ApiError, Change>({
     mutationFn: ({ method, path, body }) => request(method, path, body),
+    // In the demo every change is refused, and the message in the list may be off screen.
+    onError: (error) => DEMO && showToast(error.message, "error"),
     // Not awaited: the caller must be able to close its form before the data reloads.
     onSettled: () => void client.invalidateQueries(),
   });

@@ -2,6 +2,8 @@
 
 Um app de controle de finanças feito com uma integração ao Telegram via Bot para receber comandos personalizados interpretados por uma LLM para salvar dados financeiros.
 
+**[Ver a demonstração do site](https://jorgevvs2.github.io/pigbot/)**, com dados fictícios e sem salvar nada.
+
 O andamento está em [docs/todos.md](docs/todos.md) e o contexto, em [docs/briefing.md](docs/briefing.md).
 
 ## Rodar com Docker
@@ -200,6 +202,16 @@ Os testes da API precisam do banco no ar. Eles usam um banco separado, com o suf
 
 O GitHub Actions roda essas checagens em cada PR, procura segredos e arquivos proibidos no histórico e monta a imagem Docker quando as dependências mudam. O merge na `main` só é liberado quando tudo passa.
 
+### Demonstração
+
+A cada mudança na `main`, o GitHub Actions publica a demonstração no GitHub Pages. Os dados são inventados e ficam em `tools/demo_data.py`: a API real calcula os totais em um banco temporário, e as respostas são gravadas em um arquivo. Para ver no seu computador:
+
+```sh
+cd frontend && npm run build:demo && cd ..
+uv run python -m tools.demo frontend/dist-demo/demo.json
+uv run python -m http.server 8080 --directory frontend/dist-demo
+```
+
 ## Estrutura
 
 | Caminho | Conteúdo |
@@ -214,6 +226,7 @@ O GitHub Actions roda essas checagens em cada PR, procura segredos e arquivos pr
 | `app/voice/` | Transcrição das mensagens de voz |
 | `app/parsing/` | Interpretação de gastos e comprovantes com o LLM |
 | `frontend/` | SPA em React, Vite e TypeScript |
+| `tools/` | Gerador dos dados da demonstração |
 | `migrations/` | Migrações do Alembic |
 
 ## Decisões

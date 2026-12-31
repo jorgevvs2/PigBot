@@ -6,6 +6,7 @@ import { Hero } from "../components/Hero";
 import { Icon } from "../components/Icon";
 import { LoadError } from "../components/LoadError";
 import { Loading } from "../components/Loading";
+import { DEMO, DEMO_TODAY } from "../demo";
 import { addMonths, currentMonth, nameOfMonth } from "../format";
 import { useCentered } from "../motion";
 import { CalendarTab } from "./finance/CalendarTab";
@@ -34,12 +35,16 @@ export const TABS = [
   { path: "investimentos", icon: "trend" as const, name: "Investimentos", Content: InvestmentsTab },
   { path: "ano", icon: "year" as const, name: "Resumo anual", Content: YearTab },
 ];
-const YEARS = Array.from({ length: 36 }, (_, i) => 2020 + i);
+const YEARS = DEMO
+  ? [Number(DEMO_TODAY.slice(0, 4))]
+  : Array.from({ length: 36 }, (_, i) => 2020 + i);
+/** The demo has a single year. */
+const isShown = (month: string) => !DEMO || month.slice(0, 4) === DEMO_TODAY.slice(0, 4);
 const MONTHS = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, "0"));
 
 export function FinancePage() {
   const { month = "", section = "" } = useParams();
-  const valid = /^20\d\d-(0[1-9]|1[0-2])$/.test(month);
+  const valid = /^20\d\d-(0[1-9]|1[0-2])$/.test(month) && isShown(month);
   const tab = TABS.find((t) => t.path === section);
   if (!valid || !tab) return <Navigate to={`/mes/${valid ? month : currentMonth()}`} replace />;
   return <Finance month={month} tab={tab} />;
@@ -66,9 +71,11 @@ function Finance({ month, tab }: { month: string; tab: (typeof TABS)[number] }) 
       </Hero>
 
       <div className="period">
-        <Link className="step" to={pathOf(addMonths(month, -1))} aria-label="Mês anterior">
-          <Icon name="left" />
-        </Link>
+        {isShown(addMonths(month, -1)) && (
+          <Link className="step" to={pathOf(addMonths(month, -1))} aria-label="Mês anterior">
+            <Icon name="left" />
+          </Link>
+        )}
         <select
           aria-label="Mês"
           value={month.slice(5)}
@@ -89,9 +96,11 @@ function Finance({ month, tab }: { month: string; tab: (typeof TABS)[number] }) 
             <option key={y}>{y}</option>
           ))}
         </select>
-        <Link className="step" to={pathOf(addMonths(month, 1))} aria-label="Próximo mês">
-          <Icon name="right" />
-        </Link>
+        {isShown(addMonths(month, 1)) && (
+          <Link className="step" to={pathOf(addMonths(month, 1))} aria-label="Próximo mês">
+            <Icon name="right" />
+          </Link>
+        )}
         <Link className="text-link" to={pathOf(currentMonth())}>
           Hoje
         </Link>
