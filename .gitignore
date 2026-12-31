@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Frontend
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Capturas do Playwright
+.playwright-mcp/
+
+# Configuração local e segredos
+.env
+*.local
+
+# Planilhas com dados financeiros reais
+*.xlsx
+
+# Backups com dados financeiros reais
+*backup*.json
+*.sql
+
+# Mensagens reais usadas para comparar modelos
+parsing-cases.local.json
+voice-cases.local/

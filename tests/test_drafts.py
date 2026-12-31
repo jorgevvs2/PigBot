@@ -1,0 +1,252 @@
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+from uuid import UUID
+
+import pytest
+from sqlalchemy import Engine, func, select, update
+from sqlalchemy.orm import Session
+
+from app.bot.drafts import (
+    CardNotConfigured,
+    DraftIncomplete,
+    DraftNotFound,
+    DraftStore,
+    draft_id,
+)
+from app.domain.enums import Category, EntryKind, PaymentMethod
+from app.parsing.schema import ParsedExpense
+from app.persistence.models import Card, Entry, ExpenseDraft, Reimbursement, Settlement
+
+USER = 9_000_000_111
+DRAFT = draft_id(1, USER, 1)
+BOUGHT = date(2026, 12, 29)
+
+
+def expense(**changes: Any) -> ParsedExpense:
+    return ParsedExpense(
+        **{
+            "description": "Mercado",
+            "category": "Mercado",
+            "payment_method": "Pix",
+            "amount": Decimal("50"),
+            "total_months": None,
+            "purchase_date": BOUGHT,
+            "person": None,
+            **changes,
+        }
+    )
+
+
+@pytest.fixture
+def store(engine: Engine, db: Session) -> DraftStore:
+    return DraftStore(engine)
+
+
+def add_card(db: Session) -> None:
+    db.add(Card(payment_method="Nubank", closing_day=3, due_day=10))
+    db.commit()
+
+
+def count(db: Session, table: Any) -> int:
+    return db.scalar(select(func.count()).select_from(table)) or 0
+
+
+def test_id_depends_on_update_chat_and_message() -> None:
+    assert draft_id(1, 2, 3) == draft_id(1, 2, 3)
+    assert len({draft_id(1, 2, 3), draft_id(2, 2, 3), draft_id(1, 3, 3), draft_id(1, 2, 4)}) == 4
+
+
+def test_draft_is_not_an_entry(store: DraftStore, db: Session) -> None:
+    preview = store.create(DRAFT, USER, expense())
+
+    assert preview.expense == expense()
+    assert preview.counts_on == BOUGHT
+    assert count(db, Entry) == 0
+
+
+def test_confirm_saves_a_paid_entry(store: DraftStore, db: Session) -> None:
+    store.create(DRAFT, USER, expense())
+
+    assert store.confirm(DRAFT, USER).counts_on == BOUGHT
+
+    entry = db.scalars(select(Entry)).one()
+    assert entry.id == DRAFT
+    assert entry.kind is EntryKind.SINGLE
+    assert (entry.start_month, entry.day) == (date(2026, 12, 1), 29)
+    assert (entry.amount, entry.category, entry.payment_method) == (Decimal(50), "Mercado", "Pix")
+    assert db.get(Settlement, (DRAFT, date(2026, 12, 1))) is not None
+    assert count(db, ExpenseDraft) == 0
+
+
+def test_card_purchase_goes_to_the_invoice(store: DraftStore, db: Session) -> None:
+    add_card(db)
+    store.create(
+        DRAFT, USER, expense(payment_method="Nubank", amount=Decimal("33.33"), total_months=3)
+    )
+
+    assert store.confirm(DRAFT, USER).counts_on == date(2027, 1, 10)
+
+    entry = db.scalars(select(Entry)).one()
+    assert entry.kind is EntryKind.INSTALLMENT
+    assert (entry.start_month, entry.day) == (date(2027, 1, 1), 10)
+    assert (entry.amount, entry.total_months, entry.paid_before) == (Decimal("33.33"), 3, 0)
+    assert count(db, Settlement) == 0
+
+
+@pytest.mark.parametrize(
+    ("payment", "paid"),
+    [
+        ("Pix", 1),
+        ("Débito", 1),
+        ("Dinheiro", 1),
+        ("Transferência", 1),
+        ("Alelo", 1),
+        ("Boleto", 0),
+        ("Outro", 0),
+    ],
+)
+def test_paid_or_pending(store: DraftStore, db: Session, payment: str, paid: int) -> None:
+    store.create(DRAFT, USER, expense(payment_method=payment))
+    store.confirm(DRAFT, USER)
+
+    assert count(db, Settlement) == paid
+
+
+def test_third_party_purchase_is_not_refunded(store: DraftStore, db: Session) -> None:
+    store.create(DRAFT, USER, expense(person="João"))
+    store.confirm(DRAFT, USER)
+
+    assert db.scalars(select(Entry)).one().person == "João"
+    assert count(db, Settlement) == 1
+    assert count(db, Reimbursement) == 0
+
+
+def test_missing_description_uses_the_category(store: DraftStore, db: Session) -> None:
+    store.create(DRAFT, USER, expense(description=None))
+    store.confirm(DRAFT, USER)
+
+    assert db.scalars(select(Entry)).one().description == "Mercado"
+
+
+def test_second_confirmation_saves_nothing(store: DraftStore, db: Session) -> None:
+    store.create(DRAFT, USER, expense())
+    store.confirm(DRAFT, USER)
+
+    with pytest.raises(DraftNotFound):
+        store.confirm(DRAFT, USER)
+    assert count(db, Entry) == 1
+
+
+def test_simultaneous_confirmations_save_once(store: DraftStore, db: Session) -> None:
+    store.create(DRAFT, USER, expense())
+
+    def confirm(_: int) -> bool:
+        try:
+            store.confirm(DRAFT, USER)
+        except DraftNotFound:
+            return False
+        return True
+
+    with ThreadPoolExecutor(4) as pool:
+        assert sorted(pool.map(confirm, range(4))) == [False, False, False, True]
+    assert count(db, Entry) == 1
+
+
+def test_redelivered_message_after_confirming_does_not_duplicate(
+    store: DraftStore, db: Session
+) -> None:
+    for _ in range(2):
+        store.create(DRAFT, USER, expense())
+        store.confirm(DRAFT, USER)
+
+    assert count(db, Entry) == 1
+
+
+def test_redelivered_message_keeps_the_edit(store: DraftStore, db: Session) -> None:
+    store.create(DRAFT, USER, expense())
+    store.set_category(DRAFT, USER, Category.GIFTS)
+
+    assert store.create(DRAFT, USER, expense()).expense.category is Category.GIFTS
+    assert count(db, ExpenseDraft) == 1
+
+
+def test_card_without_dates_keeps_the_draft(store: DraftStore, db: Session) -> None:
+    preview = store.create(DRAFT, USER, expense(payment_method="Nubank"))
+    assert preview.counts_on is None
+
+    with pytest.raises(CardNotConfigured):
+        store.confirm(DRAFT, USER)
+    assert count(db, Entry) == 0
+
+    add_card(db)
+    assert store.confirm(DRAFT, USER).counts_on == date(2027, 1, 10)
+
+
+def test_confirmation_uses_the_current_card_dates(store: DraftStore, db: Session) -> None:
+    add_card(db)
+    preview = store.create(DRAFT, USER, expense(payment_method="Nubank"))
+    assert preview.counts_on == date(2027, 1, 10)
+    db.execute(update(Card).values(due_day=15))
+    db.commit()
+
+    assert store.confirm(DRAFT, USER).counts_on == date(2027, 1, 15)
+
+
+@pytest.mark.parametrize("field", ["category", "payment_method"])
+def test_incomplete_draft_is_not_saved(store: DraftStore, db: Session, field: str) -> None:
+    store.create(DRAFT, USER, expense(**{field: None}))
+
+    with pytest.raises(DraftIncomplete):
+        store.confirm(DRAFT, USER)
+    assert count(db, Entry) == 0
+
+
+def test_missing_fields_can_be_filled(store: DraftStore) -> None:
+    store.create(DRAFT, USER, expense(category=None, payment_method=None))
+    store.set_category(DRAFT, USER, Category.GROCERIES)
+
+    assert store.set_payment(DRAFT, USER, PaymentMethod.PIX).expense == expense()
+    assert store.get(DRAFT, USER).expense == expense()
+
+
+def test_only_expense_categories_are_accepted(store: DraftStore) -> None:
+    store.create(DRAFT, USER, expense())
+
+    with pytest.raises(ValueError):
+        store.set_category(DRAFT, USER, Category.SALARY)
+
+
+def test_cancel_discards_the_draft(store: DraftStore, db: Session) -> None:
+    store.create(DRAFT, USER, expense())
+    store.cancel(DRAFT, USER)
+
+    assert (count(db, ExpenseDraft), count(db, Entry)) == (0, 0)
+
+
+def test_other_people_cannot_touch_the_draft(store: DraftStore) -> None:
+    store.create(DRAFT, USER, expense())
+    other = USER + 1
+
+    for action in (store.get, store.confirm, store.cancel):
+        with pytest.raises(DraftNotFound):
+            action(DRAFT, other)
+    with pytest.raises(DraftNotFound):
+        store.set_payment(DRAFT, other, PaymentMethod.CASH)
+    assert store.get(DRAFT, USER).expense == expense()
+
+
+def test_unknown_draft(store: DraftStore) -> None:
+    with pytest.raises(DraftNotFound):
+        store.get(UUID(int=0), USER)
+
+
+def test_old_drafts_are_deleted(store: DraftStore, db: Session) -> None:
+    store.create(DRAFT, USER, expense())
+    db.execute(update(ExpenseDraft).values(created_at=datetime.now(UTC) - timedelta(days=31)))
+    db.commit()
+    store.create(draft_id(2, USER, 2), USER, expense())
+
+    with pytest.raises(DraftNotFound):
+        store.get(DRAFT, USER)

@@ -1,0 +1,83 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+    ports:
+      - "${APP_BIND:-127.0.0.1}:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?defina POSTGRES_USER no .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+      POSTGRES_DB: ${POSTGRES_DB:?defina POSTGRES_DB no .env}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pigbot_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Telegram bot. Only runs with the "bot" profile.
+  bot:
+    build: .
+    profiles: [bot]
+    restart: unless-stopped
+    command: ["python", "-m", "app.bot"]
+    # The app runs the migrations.
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_ALLOWED_USER_IDS: ${TELEGRAM_ALLOWED_USER_IDS:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://ollama:11434}
+      WHISPER_MODEL: ${WHISPER_MODEL:-}
+      WHISPER_MODEL_DIR: /models
+      HF_TOKEN: ${HF_TOKEN:-}
+      # The container's user has no home folder for the download's temporary files.
+      HF_HOME: /models/huggingface
+    volumes:
+      - pigbot_whisper_data:/models
+
+  # Local LLM. Only runs with the "llm" profile. The port is not published.
+  ollama:
+    image: ollama/ollama:latest
+    profiles: [llm]
+    restart: unless-stopped
+    volumes:
+      - pigbot_ollama_data:/root/.ollama
+
+  # Publishes the site through Cloudflare. Only runs with the "tunnel" profile.
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles: [tunnel]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+
+volumes:
+  pigbot_whisper_data:
+  pigbot_ollama_data:
+  pigbot_db_data:

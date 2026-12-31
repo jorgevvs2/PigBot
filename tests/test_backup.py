@@ -1,0 +1,281 @@
+import json
+from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+
+def record(**changes: Any) -> dict[str, Any]:
+    return {
+        "id": "planner-1",
+        "title": "Padaria",
+        "type": "Gasto único",
+        "category": "Mercado",
+        "method": "Pix",
+        "amount": 64.37,
+        "date": "2027-01-08",
+        "months": 1,
+        "paidBefore": 0,
+        "totalInstallments": 0,
+        "paid": ["2027-01"],
+        "reimbursed": [],
+        "person": "",
+    } | changes
+
+
+def backup(*records: dict[str, Any], **changes: Any) -> dict[str, Any]:
+    return {
+        "format": "samyllab-finance-v1",
+        "records": list(records),
+        "goals": [],
+        "alelo": {
+            "start": "2026-12",
+            "opening": 0,
+            "monthly": 0,
+            "day": 23,
+            "received": [],
+            "overrides": {},
+        },
+        "investInitial": 0,
+        "categories": [],
+        "accounts": [],
+        "limits": [],
+    } | changes
+
+
+FULL = backup(
+    record(source="Conciliação; compra em 2026-12-16"),
+    record(
+        id="planner-2",
+        title="Geladeira",
+        type="Parcelado",
+        category="Casa e decoração",
+        method="Itaú",
+        amount=318.46,
+        months=6,
+        paidBefore=6,
+        totalInstallments=12,
+        paid=["2027-01", "2027-02"],
+    ),
+    record(
+        id="54f0d754-0a5f-4ce7-94bc-40c0245acc48",
+        title="Sofá",
+        type="Parcelado",
+        category="Outros",
+        months=10,
+        totalInstallments=10,
+        person="Vizinha",
+        reimbursed=["2027-01"],
+    ),
+    record(id="f", title="Aluguel", type="Fixo", category="Moradia", amount=500, months=13),
+    record(id="s", title="Salário", type="Receita fixa", category="Salário", months=360, paid=[]),
+    record(id="d", title="Décimo terceiro", type="Receita avulsa", category="Salário"),
+    record(id="g", title="guardado", type="Saldo inicial", category="Guardado sem meta"),
+    record(id="m", title="Motor", type="Aporte", category="Motores meta", amount=0.1),
+    record(id="i", title="Tesouro", type="Aplicação", category="Outros"),
+    record(id="r", title="Volta", type="Resgate", category="Investimentos"),
+    goals=[
+        {
+            "id": "1",
+            "title": "Casa",
+            "target": 20000,
+            "initial": 0,
+            "category": "Renovação da casa",
+        },
+        {"id": "2", "title": "Motores meta", "target": 0, "initial": 5, "category": "Motores meta"},
+    ],
+    investInitial=150.5,
+    alelo={
+        "start": "2026-12",
+        "opening": 250.3,
+        "monthly": 750.15,
+        "day": 23,
+        "received": ["2026-12"],
+        "overrides": {"2027-01": 900.5},
+    },
+    limits=[{"category": "Mercado", "amount": 800}],
+)
+
+
+def send(client: TestClient, data: Any, **params: Any) -> Any:
+    return client.post("/api/backup", params={"dry_run": False} | params, json=data)
+
+
+def export(client: TestClient) -> dict[str, Any]:
+    response = client.get("/api/backup")
+    assert response.status_code == 200
+    assert "attachment" in response.headers["content-disposition"]
+    return json.loads(response.text, parse_float=Decimal)
+
+
+def by_id(data: dict[str, Any]) -> dict[str, Any]:
+    return {item["id"]: item for item in data["records"]}
+
+
+def test_backup_requires_login(anonymous: TestClient) -> None:
+    assert anonymous.get("/api/backup").status_code == 401
+    assert send(anonymous, FULL).status_code == 401
+
+
+def test_exported_file_matches_the_imported_one(client: TestClient) -> None:
+    assert send(client, FULL, replace=True).status_code == 200
+
+    exported = export(client)
+
+    expected = by_id(json.loads(json.dumps(FULL), parse_float=Decimal))
+    assert by_id(exported) == expected
+    assert exported["alelo"] == json.loads(json.dumps(FULL["alelo"]), parse_float=Decimal)
+    assert exported["limits"] == [{"category": "Mercado", "amount": 800}]
+    assert exported["investInitial"] == Decimal("150.5")
+    goals = [(g["title"], g["target"], g["initial"]) for g in exported["goals"]]
+    assert goals == [("Casa", 20000, 0), ("Motores meta", 0, 5)]
+
+
+@pytest.mark.parametrize("replace", [False, True])
+def test_importing_twice_changes_nothing(client: TestClient, replace: bool) -> None:
+    first = send(client, FULL, replace=replace).json()
+    before = export(client)
+    second = send(client, FULL, replace=replace).json()
+
+    assert (first["created"], first["updated"]) == (10, 0)
+    assert (second["created"], second["updated"], second["removed"]) == (0, 10, 0)
+    assert export(client) == before
+
+
+def test_simultaneous_imports_do_not_conflict(client: TestClient) -> None:
+    with ThreadPoolExecutor() as pool:
+        responses = list(pool.map(lambda i: send(client, FULL, replace=i % 2 == 0), range(6)))
+    assert [r.status_code for r in responses] == [200] * 6
+    assert len(export(client)["records"]) == 10
+
+
+def test_own_export_can_be_restored(client: TestClient) -> None:
+    send(client, FULL)
+    before = client.get("/api/backup")
+    entries = client.get("/api/entries").json()
+
+    client.delete(f"/api/entries/{entries[0]['id']}")
+    response = client.post("/api/backup?dry_run=false&replace=true", content=before.content)
+
+    assert response.status_code == 200
+    assert client.get("/api/backup").text == before.text
+
+
+def test_day_31_survives_a_short_first_month(client: TestClient) -> None:
+    entry = {
+        "id": "54f0d754-0a5f-4ce7-94bc-40c0245acc48",
+        "kind": "fixed",
+        "description": "Internet",
+        "category": "Outros",
+        "payment_method": "Pix",
+        "amount": "10",
+        "start_month": "2027-02",
+        "day": 31,
+    }
+    client.post("/api/entries", json=entry)
+    content = client.get("/api/backup").content
+    client.post("/api/backup?dry_run=false&replace=true", content=content)
+
+    [restored] = client.get("/api/entries").json()
+    assert (restored["day"], restored["total_months"]) == (31, None)
+
+
+def test_dry_run_is_the_default_and_writes_nothing(client: TestClient) -> None:
+    response = client.post("/api/backup?replace=true", json=FULL)
+    assert response.json()["created"] == 10
+    assert export(client)["records"] == []
+
+
+def test_merge_updates_and_keeps_the_rest(client: TestClient) -> None:
+    send(client, backup(record(), record(id="outro", title="Feira")))
+
+    result = send(client, backup(record(amount=10, paid=[]), record(id="novo"))).json()
+
+    assert (result["created"], result["updated"], result["removed"]) == (1, 1, 0)
+    records = by_id(export(client))
+    assert set(records) == {"planner-1", "outro", "novo"}
+    assert (records["planner-1"]["amount"], records["planner-1"]["paid"]) == (10, [])
+
+
+def test_replace_leaves_only_the_file(client: TestClient) -> None:
+    send(client, FULL)
+    result = send(client, backup(record(id="novo")), replace=True).json()
+
+    assert (result["created"], result["removed"]) == (1, 10)
+    exported = export(client)
+    assert set(by_id(exported)) == {"novo"}
+    assert exported["goals"] == exported["limits"] == exported["alelo"]["received"] == []
+
+
+def test_merge_warns_about_the_same_entry_under_another_id(client: TestClient) -> None:
+    send(client, backup(record()))
+    again = backup(record(id="outro-id"))
+    assert send(client, again, dry_run=True).json()["possible_duplicates"] == 1
+    assert send(client, again, dry_run=True, replace=True).json()["possible_duplicates"] == 0
+
+
+def test_unknown_names_become_other_with_a_warning(client: TestClient) -> None:
+    result = send(client, backup(record(category="Pets", method="Inter"))).json()
+    assert len(result["warnings"]) == 2
+    [item] = export(client)["records"]
+    assert (item["category"], item["method"]) == ("Outros", "Outro")
+
+
+def test_any_number_of_goals(client: TestClient) -> None:
+    goals = [{"id": str(i), "title": f"Meta {i}", "category": "Mesma"} for i in range(5)]
+    saving = record(id="a", type="Aporte", category="Mesma")
+    for _ in range(2):
+        assert send(client, backup(saving, goals=goals), replace=True).status_code == 200
+    stored = client.get("/api/goals").json()["goals"]
+    assert [(g["name"], g["saved"]) for g in stored] == [("Meta 0", "64.37")] + [
+        (f"Meta {i}", "0.00") for i in range(1, 5)
+    ]
+
+
+def test_goal_missing_from_the_file(client: TestClient) -> None:
+    client.post("/api/goals", json={"name": "Carro", "target": None})
+    result = send(client, backup(record(type="Aporte", category="Carro"))).json()
+    assert result["warnings"] == []
+    file = backup(record(type="Aporte", category="Reserva de emergência"))
+    send(client, file, replace=True)
+    [goal] = client.get("/api/goals").json()["goals"]
+    assert (goal["name"], goal["saved"]) == ("Reserva", "64.37")
+
+
+def test_amounts_are_exact(client: TestClient) -> None:
+    send(client, backup(record(id="a", amount=0.1), record(id="b", amount=0.2)))
+    summary = client.get("/api/months/2027-01").json()["summary"]
+    assert summary["expenses"] == "0.30"
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        [],
+        {"format": "outro"},
+        backup(record(), record()),
+        backup(record(), record(id="x", amount=-1)),
+        backup(record(), record(id="x", amount=1.234)),
+        backup(record(), record(id="x", date="2027-02-30")),
+        backup(record(), record(id="x", paid=["2027-13"])),
+        backup(record(), record(id="x", type="Empréstimo")),
+        backup(record(), record(id="x", title=" ")),
+        backup(record(), "texto"),
+        backup(record(title="a\0b")),
+        backup(record(), investInitial=-10),
+        backup(record(), goals=[{"id": "1", "title": "Casa", "initial": -5}]),
+    ],
+)
+def test_a_bad_file_changes_nothing(client: TestClient, data: Any) -> None:
+    send(client, backup(record(id="antigo")))
+    response = send(client, data, replace=True)
+    assert response.status_code == 422
+    assert isinstance(response.json()["detail"], str)
+    assert set(by_id(export(client))) == {"antigo"}
+
+
+def test_not_json_and_too_large(client: TestClient) -> None:
+    for content, expected in ((b"{", 422), (b"\xff\xfe", 422), (b" " * 2_000_001, 413)):
+        assert client.post("/api/backup", content=content).status_code == expected

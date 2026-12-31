@@ -1,0 +1,490 @@
+"""Backup file with every financial record, in the same format as the Samyllab site."""
+
+import json
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal
+from typing import Annotated, Any, Literal
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
+
+from pydantic import BaseModel, Field, ValidationError
+from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
+
+from app.domain.enums import (
+    EXPENSE_CATEGORIES,
+    EXPENSE_KINDS,
+    GOAL_PREFIX,
+    INVESTMENT_KINDS,
+    KIND_LABELS,
+    SAVING_KINDS,
+    Category,
+    EntryKind,
+    PaymentMethod,
+    categories_for,
+    goal_category,
+)
+from app.domain.months import due_date, first_day, format_month
+from app.domain.schedule import occurrence_count, occurrence_offset
+from app.persistence import repository
+from app.persistence.models import (
+    CategoryLimit,
+    Entry,
+    Goal,
+    InvestmentConfig,
+    Reimbursement,
+    Settlement,
+    VoucherConfig,
+    VoucherCreditRow,
+)
+from app.web.schemas import AmountOrZero, EntryData, Month, ShortText
+
+FORMAT = "samyllab-finance-v1"
+MAX_BYTES = 2_000_000
+# The format always has a duration; its maximum stands for entries that never end.
+NO_END = 360
+# Any fixed number: imports hold this database lock, so they run one at a time.
+IMPORT_LOCK = 7_264_001
+
+LABELS = KIND_LABELS | {EntryKind.INCOME: "Receita avulsa"}
+KINDS = {label: kind for kind, label in LABELS.items()}
+HOUSE_IN_FILE = "Renovação da casa"
+# The first goals already had another name in the file. The rest only lose the prefix.
+GOAL_NAMES_IN_FILE = {
+    Category.GOAL_HOUSE: HOUSE_IN_FILE,
+    Category.GOAL_RESERVE: "Reserva de emergência",
+    Category.GOAL_TRAVEL: "Viagem",
+}
+GOAL_ALIASES = {
+    "Investimento para Casa": Category.GOAL_HOUSE,
+    **{name: category for category, name in GOAL_NAMES_IN_FILE.items()},
+    **{category.value: category for category in GOAL_NAMES_IN_FILE},
+}
+
+
+class BackupError(Exception):
+    """The file cannot be imported. Nothing is written."""
+
+
+class Record(BaseModel):
+    id: str = Field(min_length=1, max_length=100)
+    title: str
+    type: str
+    category: str = ""
+    method: str = ""
+    amount: Decimal
+    date: date
+    months: int = Field(default=1, ge=1, le=NO_END)
+    paidBefore: int = Field(default=0, ge=0, le=NO_END)
+    paid: list[Month] = []
+    reimbursed: list[Month] = []
+    person: str = ""
+    source: str | None = Field(default=None, max_length=200)
+    # Only in our files: the due day, when the first month is too short to show it.
+    day: int | None = Field(default=None, ge=1, le=31)
+
+
+class GoalRecord(BaseModel):
+    id: str
+    title: ShortText
+    target: AmountOrZero = Decimal(0)
+    initial: AmountOrZero = Decimal(0)
+    category: str = ""
+
+
+class Alelo(BaseModel):
+    start: Month
+    opening: AmountOrZero = Decimal(0)
+    monthly: AmountOrZero = Decimal(0)
+    day: int = Field(default=23, ge=1, le=31)
+    received: list[Month] = []
+    overrides: dict[Month, AmountOrZero] = {}
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.opening or self.monthly or self.received or self.overrides)
+
+
+class Limit(BaseModel):
+    category: str
+    amount: AmountOrZero
+
+
+class Source(BaseModel):
+    name: str = ""
+
+
+class BackupFile(BaseModel):
+    format: Literal["samyllab-finance-v1"]
+    records: Annotated[list[Record], Field(max_length=3000)]
+    goals: Annotated[list[GoalRecord], Field(max_length=100)]
+    alelo: Alelo | None = None
+    investInitial: AmountOrZero = Decimal(0)
+    limits: Annotated[list[Limit], Field(max_length=100)] = []
+    source: Source | None = None
+
+
+class ImportResult(BaseModel):
+    name: str
+    entries: int
+    goals: int
+    created: int
+    updated: int
+    removed: int
+    possible_duplicates: int
+    first_month: Month | None
+    warnings: list[str]
+
+
+def _explain(error: ValidationError, raw: Any = None) -> str:
+    """First problem of the file, naming the record so that it can be found."""
+    problem = error.errors()[0]
+    reason = (
+        problem["msg"].removeprefix("Value error, ")
+        if problem["type"] == "value_error"
+        else f"o campo “{problem['loc'][-1] if problem['loc'] else 'raiz'}” é inválido."
+    )
+    match problem["loc"]:
+        case ("records", int(index), *_):
+            item = raw["records"][index]
+            title = item.get("title") if isinstance(item, dict) else None
+            return f"Lançamento {index + 1} (“{title or 'sem título'}”): {reason}"
+        case ("goals", int(index), *_):
+            return f"Meta {index + 1}: {reason}"
+    return f"No arquivo, {reason}"
+
+
+def read_backup(content: bytes) -> BackupFile:
+    try:
+        # Amounts are plain JSON numbers in this format, and must not become floats.
+        raw = json.loads(content, parse_float=Decimal)
+    except (ValueError, RecursionError) as error:
+        raise BackupError("O arquivo não é um JSON válido.") from error
+    if b"\\u0000" in content:  # PostgreSQL cannot store it.
+        raise BackupError("O arquivo tem caracteres inválidos.")
+    if not isinstance(raw, dict) or raw.get("format") != FORMAT:
+        raise BackupError("Escolha um backup financeiro do Pig Bot ou do Samyllab.")
+    try:
+        return BackupFile.model_validate(raw)
+    except ValidationError as error:
+        raise BackupError(_explain(error, raw)) from error
+
+
+# Export
+
+
+def export_backup(db: Session) -> str:
+    # json only writes floats, so amounts go as marked text and lose the quotes afterwards.
+    mark = uuid4().hex
+
+    def number(amount: Decimal | None) -> str:
+        return f"{mark}{amount or 0}"
+
+    def months_by_entry(table: repository.Confirmation) -> dict[UUID, list[str]]:
+        result: dict[UUID, list[str]] = {}
+        for entry_id, month in sorted(repository.load_settled(db, table), key=lambda i: i[1]):
+            result.setdefault(entry_id, []).append(format_month(month))
+        return result
+
+    settled, reimbursed = months_by_entry(Settlement), months_by_entry(Reimbursement)
+    goals = list(db.scalars(select(Goal).order_by(Goal.name)))
+    records = [
+        _record(entry, settled.get(entry.id, []), reimbursed.get(entry.id, []), number)
+        for entry in repository.load_entries(db)
+    ]
+    config = db.get(VoucherConfig, 1)
+    credits = list(db.scalars(select(VoucherCreditRow).order_by(VoucherCreditRow.month)))
+    data = {
+        "format": FORMAT,
+        "records": records,
+        "goals": [
+            {
+                "id": f"pigbot-{_goal_in_file(goal.category)}",
+                "title": goal.name,
+                "target": number(goal.target),
+                "initial": number(goal.initial),
+                "category": _goal_in_file(goal.category),
+            }
+            for goal in goals
+        ],
+        "alelo": {
+            "start": format_month(config.start_month if config else first_day(date.today())),
+            "opening": number(config and config.opening_balance),
+            "monthly": number(config and config.monthly_credit),
+            "day": config.credit_day if config else 23,
+            "received": [format_month(c.month) for c in credits if c.received],
+            "overrides": {
+                format_month(c.month): number(c.amount)
+                for c in credits
+                if config is None or c.amount != config.monthly_credit
+            },
+        },
+        "investInitial": number(repository.load_initial_investment(db)),
+        "categories": list(
+            dict.fromkeys(
+                [Category.SALARY, *EXPENSE_CATEGORIES, Category.SAVED_NO_GOAL]
+                + [record["category"] for record in records]
+                + [_goal_in_file(goal.category) for goal in goals]
+            )
+        ),
+        "accounts": list(PaymentMethod),
+        "limits": [
+            {"category": _expense_in_file(limit.category), "amount": number(limit.amount)}
+            for limit in db.scalars(select(CategoryLimit).order_by(CategoryLimit.category))
+        ],
+        "source": {"name": "Pig Bot", "modified": date.today().isoformat()},
+    }
+    text = json.dumps(data, ensure_ascii=False, indent=2)
+    return re.sub(rf'"{mark}(\d+(?:\.\d+)?)"', r"\1", text)
+
+
+def _expense_in_file(category: str) -> str:
+    return HOUSE_IN_FILE if category == Category.HOUSE_INVESTMENT else category
+
+
+def _goal_in_file(category: str) -> str:
+    return GOAL_NAMES_IN_FILE.get(category) or category.removeprefix(GOAL_PREFIX)
+
+
+def _record(
+    entry: Entry, paid: list[str], reimbursed: list[str], number: Callable
+) -> dict[str, Any]:
+    start = due_date(entry.start_month, entry.day)
+    category = (
+        _goal_in_file(entry.category)
+        if entry.kind in SAVING_KINDS
+        else _expense_in_file(entry.category)
+    )
+    record = {
+        "id": entry.external_id or str(entry.id),
+        "title": entry.description,
+        "type": LABELS[entry.kind],
+        "category": category,
+        "method": entry.payment_method or PaymentMethod.OTHER,
+        "amount": number(entry.amount),
+        "date": start.isoformat(),
+        "months": occurrence_count(entry) or NO_END,
+        "paidBefore": entry.paid_before,
+        "totalInstallments": entry.total_months if entry.kind is EntryKind.INSTALLMENT else 0,
+        "paid": paid,
+        "reimbursed": reimbursed,
+        "person": entry.person or "",
+    }
+    if entry.source:
+        record["source"] = entry.source
+    if start.day != entry.day:
+        record["day"] = entry.day
+    return record
+
+
+# Import
+
+
+@dataclass
+class _Translation:
+    """What the file calls each thing, in the site's terms."""
+
+    goals: dict[str, str] = field(default_factory=dict)
+    warnings: dict[str, None] = field(default_factory=dict)  # Ordered and without repetition.
+
+    def warn(self, text: str) -> None:
+        self.warnings[text] = None
+
+    def category(self, kind: EntryKind, name: str) -> str:
+        if kind in SAVING_KINDS:
+            category = self.goals.get(name) or GOAL_ALIASES.get(name)
+            if category is None and name == Category.SAVED_NO_GOAL:
+                category = Category.SAVED_NO_GOAL
+            fallback = Category.SAVED_NO_GOAL
+        else:
+            if kind in EXPENSE_KINDS and name == HOUSE_IN_FILE:
+                name = Category.HOUSE_INVESTMENT
+            category = Category(name) if name in categories_for(kind) else None
+            fallback = Category.OTHER
+            if kind in INVESTMENT_KINDS and category is None:
+                return Category.INVESTMENTS
+        if category is None:
+            self.warn(f"A categoria “{name}” não existe aqui e vira “{fallback}”.")
+        return category or fallback
+
+    def method(self, name: str) -> PaymentMethod:
+        if name in list(PaymentMethod):
+            return PaymentMethod(name)
+        self.warn(f"O pagamento “{name}” não existe aqui e vira “{PaymentMethod.OTHER}”.")
+        return PaymentMethod.OTHER
+
+
+def _translate_goals(goals: list[GoalRecord], translation: _Translation) -> dict[str, Goal]:
+    result: dict[str, Goal] = {}
+    for goal in goals:
+        name = goal.category or goal.title
+        category = GOAL_ALIASES.get(name)
+        if category is None or category in result:
+            # Two goals with the same category in the file: the savings go to the first one.
+            own_name = goal.title if name in translation.goals else name
+            category = goal_category(own_name, {*result, *GOAL_NAMES_IN_FILE})
+        result[category] = Goal(
+            category=category, name=goal.title, target=goal.target or None, initial=goal.initial
+        )
+        translation.goals.setdefault(name, category)
+    return result
+
+
+def _entry_id(value: str) -> UUID:
+    try:
+        return UUID(value)
+    except ValueError:
+        # Always the same for the same text, so that importing twice does not duplicate.
+        return uuid5(NAMESPACE_URL, f"pigbot:{value}")
+
+
+def _translate_record(record: Record, translation: _Translation) -> Entry:
+    kind = KINDS.get(record.type)
+    if kind is None:
+        raise BackupError(f"“{record.title}” é do tipo “{record.type}”, que o Pig Bot não conhece.")
+    person = record.person.strip() or None
+    if person and kind not in EXPENSE_KINDS:
+        translation.warn(f"“{record.title}” não é um gasto, então perde o nome “{person}”.")
+        person = None
+    total = None
+    if kind is EntryKind.INSTALLMENT:
+        total = record.paidBefore + record.months
+    elif kind in (EntryKind.FIXED, EntryKind.FIXED_INCOME) and record.months != NO_END:
+        total = record.months
+    try:
+        data = EntryData(
+            kind=kind,
+            description=record.title,
+            category=translation.category(kind, record.category),
+            payment_method=translation.method(record.method or PaymentMethod.OTHER),
+            amount=record.amount,
+            start_month=first_day(record.date),
+            day=record.day or record.date.day,
+            total_months=total,
+            paid_before=record.paidBefore if kind is EntryKind.INSTALLMENT else 0,
+            person=person,
+        )
+    except ValidationError as error:
+        raise BackupError(f"“{record.title}”: {_explain(error)}") from error
+    entry_id = _entry_id(record.id)
+    return Entry(
+        id=entry_id,
+        external_id=None if record.id == str(entry_id) else record.id,
+        source=(record.source or "").strip() or None,
+        **data.model_dump(),
+    )
+
+
+def _signature(entry: Entry) -> tuple[Any, ...]:
+    return entry.kind, entry.description.casefold(), entry.amount, entry.start_month
+
+
+def import_backup(
+    db: Session, file: BackupFile, *, replace: bool, dry_run: bool = False
+) -> ImportResult:
+    """Load everything into the session. The caller decides whether to commit.
+
+    Replacing leaves only what is in the file. Otherwise, records with the same id are updated,
+    new ones are added and the rest stays as it is.
+    """
+    translation = _Translation()
+    goals = _translate_goals(file.goals, translation)
+    if not replace:
+        for category in db.scalars(select(Goal.category)):
+            translation.goals.setdefault(_goal_in_file(category), category)
+    entries: dict[UUID, Entry] = {}
+    confirmations: list[Settlement | Reimbursement] = []
+    for record in file.records:
+        entry = _translate_record(record, translation)
+        if entry.id in entries:
+            raise BackupError(f"O arquivo tem lançamentos repetidos: “{record.title}”.")
+        entries[entry.id] = entry
+        for table, months in (
+            (Settlement, record.paid),
+            (Reimbursement, record.reimbursed if entry.person else []),
+        ):
+            confirmations += [
+                table(entry_id=entry.id, month=month)
+                for month in set(months)
+                if occurrence_offset(entry, month) is not None
+            ]
+    limits: dict[Category, Decimal] = {}
+    for limit in file.limits:
+        name = Category.HOUSE_INVESTMENT if limit.category == HOUSE_IN_FILE else limit.category
+        if name not in EXPENSE_CATEGORIES:
+            translation.warn(f"O limite de “{name}” fica de fora: a categoria não existe aqui.")
+        elif limit.amount:
+            limits[Category(name)] = limit.amount
+
+    if not dry_run:
+        db.execute(select(func.pg_advisory_xact_lock(IMPORT_LOCK)))
+    current = {entry.id: entry for entry in repository.load_entries(db)}
+    untouched = {_signature(entry) for id_, entry in current.items() if id_ not in entries}
+    result = ImportResult(
+        name=(file.source and file.source.name) or "Backup financeiro",
+        entries=len(entries),
+        goals=len(goals),
+        created=sum(id_ not in current for id_ in entries),
+        updated=sum(id_ in current for id_ in entries),
+        removed=sum(id_ not in entries for id_ in current) if replace else 0,
+        possible_duplicates=0
+        if replace
+        else sum(id_ not in current and _signature(e) in untouched for id_, e in entries.items()),
+        first_month=file.records[0].date if file.records else None,
+        warnings=list(translation.warnings),
+    )
+    if dry_run:
+        return result
+
+    if replace:
+        for table in (
+            Entry,
+            CategoryLimit,
+            Goal,
+            InvestmentConfig,
+            VoucherConfig,
+            VoucherCreditRow,
+        ):
+            db.execute(delete(table))
+        db.expunge_all()
+    else:
+        for table in (Settlement, Reimbursement):
+            db.execute(delete(table).where(table.entry_id.in_(entries)))
+    for row in (*entries.values(), *goals.values()):
+        db.merge(row)
+    db.flush()
+    db.add_all(confirmations)
+    # A record can mention one of the first goals without the file listing it.
+    for category in {entry.category for entry in entries.values() if entry.kind in SAVING_KINDS}:
+        if category != Category.SAVED_NO_GOAL and db.get(Goal, category) is None:
+            db.add(Goal(category=category, name=category.removeprefix(GOAL_PREFIX)))
+    if file.investInitial:
+        db.merge(InvestmentConfig(id=1, initial_balance=file.investInitial))
+    for category, amount in limits.items():
+        db.merge(CategoryLimit(category=category, amount=amount))
+    if file.alelo and file.alelo.configured:
+        alelo = file.alelo
+        db.merge(
+            VoucherConfig(
+                id=1,
+                start_month=alelo.start,
+                opening_balance=alelo.opening,
+                monthly_credit=alelo.monthly,
+                credit_day=alelo.day,
+            )
+        )
+        # Months left out of the file go back to the standard credit, not yet received.
+        db.execute(delete(VoucherCreditRow))
+        db.expire_all()
+        for month in {*alelo.received, *alelo.overrides}:
+            db.add(
+                VoucherCreditRow(
+                    month=month,
+                    amount=alelo.overrides.get(month, alelo.monthly),
+                    received=month in alelo.received,
+                )
+            )
+    db.flush()
+    return result

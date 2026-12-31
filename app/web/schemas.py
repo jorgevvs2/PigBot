@@ -1,0 +1,263 @@
+from datetime import date
+from decimal import Decimal
+from typing import Annotated, Self
+from uuid import UUID
+
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    PlainSerializer,
+    StringConstraints,
+    model_validator,
+)
+
+from app.domain.enums import (
+    CATEGORY_LENGTH,
+    EXPENSE_KINDS,
+    EntryKind,
+    PaymentMethod,
+    is_valid_category,
+)
+from app.domain.months import first_day, format_month, parse_month
+
+Month = Annotated[
+    date,
+    BeforeValidator(lambda v: parse_month(v) if isinstance(v, str) else v),
+    AfterValidator(first_day),
+    PlainSerializer(format_month, return_type=str, when_used="json"),
+]
+Amount = Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=2)]
+AmountOrZero = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
+ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+
+
+class Credentials(BaseModel):
+    username: str = Field(max_length=50)
+    password: str = Field(max_length=200)
+
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    username: str
+    display_name: str
+
+
+class EntryData(BaseModel):
+    kind: EntryKind
+    description: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+    ]
+    category: str = Field(max_length=CATEGORY_LENGTH)
+    payment_method: PaymentMethod | None = None
+    amount: Amount
+    start_month: Month
+    day: int = Field(ge=1, le=31)
+    total_months: int | None = Field(default=None, ge=1, le=120)
+    paid_before: int = Field(default=0, ge=0)
+    person: ShortText | None = None
+
+    @model_validator(mode="after")
+    def check_kind_rules(self) -> Self:
+        if not is_valid_category(self.kind, self.category):
+            raise ValueError("Esta categoria não vale para o tipo escolhido.")
+        if self.kind in EXPENSE_KINDS:
+            if self.payment_method is None:
+                raise ValueError("Informe a forma de pagamento.")
+        elif self.person is not None:
+            raise ValueError("Só gastos podem ser de terceiros.")
+
+        if self.kind is EntryKind.INSTALLMENT:
+            if self.total_months is None:
+                raise ValueError("Informe o total de parcelas.")
+            if self.paid_before >= self.total_months:
+                raise ValueError("As parcelas já pagas devem ser menos que o total.")
+        else:
+            if self.paid_before:
+                raise ValueError("Só compras parceladas têm parcelas já pagas.")
+            if self.total_months is not None and self.kind not in (
+                EntryKind.FIXED,
+                EntryKind.FIXED_INCOME,
+            ):
+                raise ValueError("Este tipo acontece uma única vez.")
+        return self
+
+
+class EntryCreate(EntryData):
+    id: UUID
+    # Confirm the first month together with the creation.
+    settled: bool = False
+    reimbursed: bool = False
+
+
+class EntryOut(EntryData):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    last_month: Month | None
+    settled_count: int
+
+
+class SettlementIn(BaseModel):
+    settled: bool
+
+
+class OccurrenceOut(BaseModel):
+    entry_id: UUID
+    kind: EntryKind
+    description: str
+    category: str
+    payment_method: str | None
+    amount: Decimal
+    due_date: date
+    installment: int | None
+    total_months: int | None
+    person: str | None
+    settled: bool
+    reimbursed: bool
+
+
+class SummaryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    month: Month
+    income: Decimal
+    income_received: Decimal
+    expenses: Decimal
+    fixed: Decimal
+    installments: Decimal
+    single: Decimal
+    expenses_paid: Decimal
+    contributions: Decimal
+    contributions_done: Decimal
+    to_pay: Decimal
+    to_receive: Decimal
+    forecast_balance: Decimal
+    actual_balance: Decimal
+    savings_rate: Decimal | None
+    third_party: Decimal
+    third_party_received: Decimal
+    third_party_pending: Decimal
+    third_party_fronted: Decimal
+    investments: Decimal
+    redemptions: Decimal
+
+
+class YearMonthOut(SummaryOut):
+    invested: Decimal
+
+
+class CategoryTotal(BaseModel):
+    category: str
+    spent: Decimal
+    limit: Decimal | None
+
+
+class PaymentTotal(BaseModel):
+    payment_method: str
+    count: int
+    spent: Decimal
+    third_party: Decimal
+    total: Decimal
+
+
+class PersonTotal(BaseModel):
+    person: str
+    count: int
+    total: Decimal
+    pending: Decimal
+
+
+class VoucherOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    opening: Decimal
+    credit: Decimal
+    credit_received: bool
+    credit_day: int
+    spent: Decimal
+    paid: Decimal
+    available: Decimal
+    forecast: Decimal
+
+
+class MonthOut(BaseModel):
+    summary: SummaryOut
+    occurrences: list[OccurrenceOut]
+    categories: list[CategoryTotal]
+    payments: list[PaymentTotal]
+    people: list[PersonTotal]
+    voucher: VoucherOut | None
+    saved: Decimal
+    invested: Decimal
+    initial_investment: Decimal
+
+
+class VoucherCreditIn(BaseModel):
+    amount: AmountOrZero
+    received: bool
+
+
+class VoucherConfigData(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    start_month: Month
+    opening_balance: AmountOrZero
+    monthly_credit: AmountOrZero
+    credit_day: int = Field(ge=1, le=31)
+
+
+class CardIn(BaseModel):
+    closing_day: int = Field(ge=1, le=31)
+    due_day: int = Field(ge=1, le=31)
+
+
+class CardOut(BaseModel):
+    payment_method: PaymentMethod
+    closing_day: int | None
+    due_day: int | None
+
+
+class LimitIn(BaseModel):
+    amount: Amount | None
+
+
+class GoalIn(BaseModel):
+    name: ShortText
+    target: Amount | None
+    initial: AmountOrZero = Decimal(0)
+
+
+class InvestmentConfigData(BaseModel):
+    initial_balance: AmountOrZero
+
+
+class GoalOut(BaseModel):
+    category: str
+    name: str
+    target: Decimal | None
+    initial: Decimal
+    saved: Decimal
+
+
+class GoalsOut(BaseModel):
+    goals: list[GoalOut]
+    without_goal: Decimal
+    total: Decimal
+    completed: int
+
+
+class KindOption(BaseModel):
+    value: EntryKind
+    label: str
+    categories: list[str]
+
+
+class OptionsOut(BaseModel):
+    kinds: list[KindOption]
+    payment_methods: list[str]
+    people: list[str]
+    goal_names: dict[str, str]  # By category, for the goals that have been renamed.

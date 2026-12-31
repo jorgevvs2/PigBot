@@ -1,0 +1,183 @@
+# Pig Bot
+
+Controle de finanças do casal (nome provisório). Esta versão tem o site, a API e o banco de dados, e substitui a planilha de planejamento. Gastos também podem ser enviados ao bot do Telegram, que os interpreta com um LLM local e salva depois da confirmação.
+
+O andamento está em [docs/todos.md](docs/todos.md) e o contexto, em [docs/briefing.md](docs/briefing.md).
+
+## Rodar com Docker
+
+Só é preciso ter o [Docker](https://docs.docker.com/get-docker/) com Docker Compose.
+
+```sh
+cp .env.example .env
+docker compose up -d --build
+docker compose exec app python -m app.cli user nome --name "Nome no site"
+```
+
+O último comando pede a senha e cria o usuário. Rode uma vez para cada pessoa. Para trocar uma senha, rode de novo com o mesmo usuário.
+
+Depois, abra <http://localhost:8000>.
+
+As migrações do banco rodam sozinhas quando o contêiner inicia.
+
+### No servidor
+
+- Troque `POSTGRES_PASSWORD` no `.env` antes da primeira execução, usando só letras e números.
+- Para abrir em outros aparelhos da rede, defina `APP_BIND=0.0.0.0`.
+- O site usa HTTP. Não o exponha na internet sem um proxy com HTTPS e `SESSION_COOKIE_SECURE=true`.
+
+### Publicar no domínio com o Cloudflare Tunnel
+
+1. No painel do Cloudflare, crie um túnel e adicione um endereço público (*public hostname*) com o serviço `http://app:8000`.
+2. No `.env`, preencha `TUNNEL_TOKEN` e defina `COMPOSE_PROFILES=tunnel` (ou `tunnel,bot`, se usar o bot) e `SESSION_COOKIE_SECURE=true`.
+3. Rode `docker compose up -d`.
+
+Antes de publicar, troque as senhas fracas: qualquer pessoa na internet poderá abrir a tela de login. Para tirar o site do ar, rode `docker compose stop cloudflared`.
+
+### Bot do Telegram
+
+1. Crie o bot com o [@BotFather](https://t.me/BotFather) e preencha `TELEGRAM_BOT_TOKEN` no `.env`.
+2. Inclua `bot` em `COMPOSE_PROFILES`. Se já usa o túnel, fica `COMPOSE_PROFILES=tunnel,bot`.
+3. Rode `docker compose up -d --build`.
+4. Cada pessoa envia uma mensagem ao bot. Ele não responde, mas o id dela aparece em `docker compose logs bot`.
+5. Copie os ids para `TELEGRAM_ALLOWED_USER_IDS`, separados por vírgula, e rode `docker compose up -d` de novo.
+
+#### Registrar um gasto
+
+1. No site, em **Cartões**, cadastre o fechamento e o vencimento de cada cartão. Só é preciso fazer isso uma vez.
+2. Envie uma mensagem, como "mercado 50 no pix" ou "tênis 300 em 3x no nubank ontem".
+3. Confira o que o bot entendeu e toque em **Confirmar**. Se faltar a categoria ou o pagamento, ele pergunta antes.
+
+- **Editar** troca a categoria ou o pagamento. Para corrigir valor, data ou descrição, cancele e envie de novo.
+- **Cartão:** a compra conta no mês em que a fatura vence. Compra no dia do fechamento vai para a fatura seguinte.
+- **Pago ou pendente:** Pix, débito, dinheiro, transferência e Alelo entram como pagos. Cartão, boleto e "Outro" entram como pendentes, e o pagamento é confirmado no site.
+- Um gasto sem resposta não entra em nenhuma conta e é apagado depois de 30 dias.
+
+O bot só atende conversas privadas de quem está na lista. Não o rode em duas máquinas ao mesmo tempo: o Telegram aceita um só processo por token.
+
+### Interpretação de gastos com LLM
+
+O bot usa um modelo local do [Ollama](https://ollama.com). As mensagens não saem da sua rede.
+
+1. No `.env`, inclua `llm` em `COMPOSE_PROFILES` e preencha `LLM_MODEL`, por exemplo `qwen3.5:4b`.
+2. Rode `docker compose up -d --build`.
+3. Baixe o modelo: `docker compose exec ollama ollama pull qwen3.5:4b`.
+
+O LLM só identifica o tipo de mensagem, a descrição, a categoria, o valor e a pessoa. Datas, parcelas e contas são lidas e calculadas pela aplicação, que recusa um valor que não esteja na mensagem.
+
+Para comparar modelos no servidor, baixe cada um e rode:
+
+```sh
+docker compose exec bot python -m app.parsing.benchmark --model qwen3.5:4b
+```
+
+Para usar mensagens suas, crie `parsing-cases.local.json` no formato de `app/parsing/cases.json`, copie-o com `docker compose cp parsing-cases.local.json bot:/tmp/cases.json` e acrescente `--cases /tmp/cases.json`. O arquivo está no `.gitignore`.
+
+### Mensagens de voz
+
+O bot transcreve o áudio nesta máquina, mostra o que ouviu e segue como em uma mensagem de texto. O áudio não é salvo.
+
+1. No `.env`, preencha `WHISPER_MODEL` com `base`, `small` ou `large-v3-turbo`. O escolhido foi o `large-v3-turbo` ([0005](docs/decisions/0005-mensagens-de-voz.md)). Modelos maiores erram menos, mas são mais lentos e usam mais memória.
+2. Rode `docker compose up -d --build`. O modelo é baixado quando o bot inicia, e o log avisa quando a transcrição está pronta.
+
+Se o log mostrar erro 429, o Hugging Face limitou os downloads da sua conexão. Tente mais tarde ou crie um token de leitura gratuito no site deles e preencha `HF_TOKEN`.
+
+Cada áudio pode ter até 60 segundos. Confira o valor antes de confirmar: "sessenta" e "setenta" soam parecido.
+
+Para comparar modelos com áudios seus, crie a pasta `voice-cases.local`, que está no `.gitignore`, com os arquivos e um `cases.json` assim:
+
+```json
+[{"file": "1.ogg", "said": "tênis trezentos em três vezes no nubank", "amounts": ["300"], "installments": [3], "payment_method": ["Nubank"]}]
+```
+
+```sh
+docker compose run --rm --no-deps -v ./voice-cases.local:/cases:ro bot python -m app.voice.benchmark --model small --cases /cases
+```
+
+### Importar a planilha
+
+A importação só funciona com o banco vazio. Ela compara os totais de cada mês com os da planilha e não grava nada se algum for diferente.
+
+```sh
+docker compose cp Planner_Financeiro_2027.xlsx app:/tmp/planner.xlsx
+docker compose exec app python -m app.cli import-planner /tmp/planner.xlsx
+```
+
+Para só conferir, sem gravar, acrescente `--dry-run`.
+
+### Exportar e importar em JSON
+
+No topo da página, **Exportar** baixa todos os dados financeiros em um arquivo JSON, no mesmo formato do Samyllab (`samyllab-finance-v1`). **Importar** aceita arquivos dos dois sites e mostra um resumo antes de gravar:
+
+- **Adicionar e atualizar**: atualiza os lançamentos com o mesmo id, cria os novos e mantém o resto.
+- **Substituir tudo**: deixa só o que está no arquivo e, antes, baixa um backup dos dados atuais.
+
+Um arquivo com qualquer registro inválido é recusado por inteiro. Usuários, senhas e as datas dos cartões não entram no arquivo.
+
+### Seções do site
+
+Tudo fica em uma página por mês, com os mesmos menus do Samyllab (no menu lateral; no celular, em abas): Visão geral, Lançamentos, Calendário, Cartões, Receitas e Alelo, Reembolsos, Metas, Investimentos e Resumo anual. Trocar o mês mantém a seção aberta.
+
+- **Compras de terceiros** têm duas confirmações: o pagamento, em Lançamentos, e a devolução do dinheiro, em Reembolsos.
+- **Investimentos**: a aplicação sai do saldo do mês e o resgate volta para ele. O rendimento só muda o saldo investido.
+- **Metas** podem ser criadas e excluídas. Ao excluir uma meta, os aportes dela ficam guardados sem meta.
+
+### Backup do banco
+
+```sh
+docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' > backup.sql
+```
+
+## Desenvolvimento
+
+Além do Docker, instale o [uv](https://docs.astral.sh/uv/getting-started/installation/) e o Node.js 24.
+
+```sh
+docker compose up -d db
+uv sync
+uv run alembic upgrade head
+uv run uvicorn app.main:app --reload
+```
+
+Para rodar o bot, use `uv run python -m app.bot`. Ele precisa do banco com as migrações aplicadas, mas não da API.
+
+Em outro terminal, inicie o site em <http://localhost:5173>:
+
+```sh
+cd frontend
+npm install
+npm run dev
+```
+
+Se a porta 8000 estiver ocupada pelo contêiner, pare-o com `docker compose stop app`.
+
+### Testes e lint
+
+```sh
+uv run pytest
+uv run ruff check .
+uv run ruff format --check .
+cd frontend && npm test && npm run build
+```
+
+Os testes da API precisam do banco no ar. Eles usam um banco separado, com o sufixo `_test`, criado e apagado a cada execução.
+
+## Estrutura
+
+| Caminho | Conteúdo |
+| --- | --- |
+| `app/domain/` | Regras: categorias, parcelas e totais do mês |
+| `app/persistence/` | Modelos e acesso ao banco |
+| `app/web/` | API e login |
+| `app/importer.py` | Importação da planilha |
+| `app/backup.py` | Exportação e importação em JSON |
+| `app/cli.py` | Comandos de usuário e importação |
+| `app/bot/` | Bot do Telegram |
+| `app/voice/` | Transcrição das mensagens de voz |
+| `app/parsing/` | Interpretação de gastos com o LLM |
+| `frontend/` | SPA em React, Vite e TypeScript |
+| `migrations/` | Migrações do Alembic |
+
+## Decisões
+
+As decisões ficam em [docs/decisions/](docs/decisions/) e o desenho desta versão, em [docs/superpowers/specs/](docs/superpowers/specs/).

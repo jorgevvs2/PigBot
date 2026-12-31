@@ -1,0 +1,1 @@
+Migrações do Alembic. A URL do banco vem de `DATABASE_URL`, lida em `env.py`.

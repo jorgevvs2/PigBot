@@ -1,0 +1,10 @@
+*
+!app
+!migrations
+!alembic.ini
+!pyproject.toml
+!uv.lock
+!frontend
+**/__pycache__
+frontend/node_modules
+frontend/dist
