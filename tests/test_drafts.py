@@ -13,7 +13,9 @@ from app.bot.drafts import (
     DraftIncomplete,
     DraftNotFound,
     DraftStore,
+    Preview,
     draft_id,
+    item_id,
 )
 from app.domain.enums import Category, EntryKind, PaymentMethod
 from app.parsing.schema import ParsedExpense
@@ -250,3 +252,95 @@ def test_old_drafts_are_deleted(store: DraftStore, db: Session) -> None:
 
     with pytest.raises(DraftNotFound):
         store.get(DRAFT, USER)
+
+
+# Position 1 was not understood.
+BATCH = [(0, expense()), (2, expense(description="Farmácia", amount=Decimal("30")))]
+
+
+def descriptions(previews: list[Preview]) -> list[str | None]:
+    return [preview.expense.description for preview in previews]
+
+
+def test_batch_is_saved_once(store: DraftStore, db: Session) -> None:
+    assert descriptions(store.create_batch(DRAFT, USER, BATCH)) == ["Mercado", "Farmácia"]
+    assert count(db, Entry) == 0
+
+    store.confirm_batch(DRAFT, USER)
+    with pytest.raises(DraftNotFound):
+        store.confirm_batch(DRAFT, USER)
+    # Telegram delivers the message again after it was answered.
+    store.create_batch(DRAFT, USER, BATCH)
+    store.confirm_batch(DRAFT, USER)
+
+    assert set(db.scalars(select(Entry.id))) == {item_id(DRAFT, 0), item_id(DRAFT, 2)}
+    assert (count(db, Settlement), count(db, ExpenseDraft)) == (2, 0)
+
+
+def test_simultaneous_batch_confirmations_save_once(store: DraftStore, db: Session) -> None:
+    store.create_batch(DRAFT, USER, BATCH)
+
+    def confirm(_: int) -> bool:
+        try:
+            store.confirm_batch(DRAFT, USER)
+        except DraftNotFound:
+            return False
+        return True
+
+    with ThreadPoolExecutor(4) as pool:
+        assert sorted(pool.map(confirm, range(4))) == [False, False, False, True]
+    assert count(db, Entry) == 2
+
+
+def test_redelivered_batch_keeps_edits_and_removals(store: DraftStore) -> None:
+    store.create_batch(DRAFT, USER, BATCH)
+    store.cancel(item_id(DRAFT, 0), USER)
+    store.set_category(item_id(DRAFT, 2), USER, Category.GIFTS)
+
+    [left] = store.create_batch(DRAFT, USER, BATCH)
+    assert (left.expense.category, left.batch_id) == (Category.GIFTS, DRAFT)
+
+
+@pytest.mark.parametrize(
+    ("changes", "error"),
+    [
+        ({"payment_method": "Nubank"}, CardNotConfigured),
+        ({"category": None}, DraftIncomplete),
+        ({"payment_method": None}, DraftIncomplete),
+    ],
+)
+def test_batch_saves_all_or_nothing(
+    store: DraftStore, db: Session, changes: dict[str, Any], error: type[Exception]
+) -> None:
+    store.create_batch(DRAFT, USER, [(0, expense()), (1, expense(**changes))])
+
+    with pytest.raises(error):
+        store.confirm_batch(DRAFT, USER)
+    assert (count(db, Entry), count(db, ExpenseDraft)) == (0, 2)
+
+
+def test_batch_payment_only_fills_what_is_missing(store: DraftStore) -> None:
+    missing = expense(payment_method=None)
+    store.create_batch(DRAFT, USER, [(0, missing), (1, expense()), (2, missing)])
+    previews = store.set_batch_payment(DRAFT, USER, PaymentMethod.CASH)
+
+    assert [p.expense.payment_method for p in previews] == ["Dinheiro", "Pix", "Dinheiro"]
+    assert store.get_batch(DRAFT, USER) == previews
+
+
+def test_cancel_discards_the_batch(store: DraftStore, db: Session) -> None:
+    store.create(draft_id(2, USER, 2), USER, expense())
+    store.create_batch(DRAFT, USER, BATCH)
+    store.cancel_batch(DRAFT, USER)
+
+    assert (count(db, ExpenseDraft), count(db, Entry)) == (1, 0)
+
+
+def test_other_people_cannot_touch_the_batch(store: DraftStore) -> None:
+    store.create_batch(DRAFT, USER, BATCH)
+
+    for action in (store.get_batch, store.confirm_batch, store.cancel_batch):
+        with pytest.raises(DraftNotFound):
+            action(DRAFT, USER + 1)
+    with pytest.raises(DraftNotFound):
+        store.set_batch_payment(DRAFT, USER + 1, PaymentMethod.CASH)

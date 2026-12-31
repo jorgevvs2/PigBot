@@ -2,11 +2,15 @@ import json
 from typing import Any
 
 import aiohttp
+from pydantic import BaseModel
 
-from app.parsing.prompt import MESSAGES
-from app.parsing.schema import RawExpense
+from app.parsing.prompt import MESSAGES, split_messages
+from app.parsing.schema import RawBatch, RawExpense
 
 TIMEOUT_SECONDS = 120.0
+# Stops a model that never closes the JSON.
+MAX_TOKENS = 300
+MAX_SPLIT_TOKENS = 1000
 
 
 class LLMUnavailable(Exception):
@@ -20,26 +24,37 @@ class OllamaClient:
         model: str,
         *,
         cpu_only: bool = False,
+        idle_minutes: int = 5,
         timeout: float = TIMEOUT_SECONDS,
     ) -> None:
         self._url = f"{base_url.rstrip('/')}/api/chat"
         self._model = model
         self._timeout = aiohttp.ClientTimeout(total=timeout)
-        # num_predict stops a model that never closes the JSON.
-        self._options: dict[str, Any] = {"temperature": 0, "num_ctx": 4096, "num_predict": 300}
+        self._keep_alive = f"{idle_minutes}m"
+        self._options: dict[str, Any] = {"temperature": 0, "num_ctx": 4096}
         if cpu_only:
             self._options["num_gpu"] = 0
 
     async def extract(self, text: str) -> str:
         """The model's raw answer, which still has to be validated."""
+        messages = [*MESSAGES, {"role": "user", "content": text}]
+        return await self._chat(messages, RawExpense, MAX_TOKENS)
+
+    async def split(self, text: str) -> str:
+        """The same, for a message with several expenses."""
+        return await self._chat(split_messages(text), RawBatch, MAX_SPLIT_TOKENS)
+
+    async def _chat(
+        self, messages: list[dict[str, str]], answer: type[BaseModel], max_tokens: int
+    ) -> str:
         payload = {
             "model": self._model,
-            "messages": [*MESSAGES, {"role": "user", "content": text}],
-            "format": RawExpense.model_json_schema(),
+            "messages": messages,
+            "format": answer.model_json_schema(),
             "stream": False,
             "think": False,
-            "keep_alive": "30m",
-            "options": self._options,
+            "keep_alive": self._keep_alive,
+            "options": {**self._options, "num_predict": max_tokens},
         }
         try:
             async with (

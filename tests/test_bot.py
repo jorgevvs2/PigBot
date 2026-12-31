@@ -33,12 +33,19 @@ from app.bot.drafts import (
     draft_id,
 )
 from app.bot.handlers import START_REPLY, TEXT_REPLY, UNSUPPORTED_REPLY, build_dispatcher
-from app.bot.replies import ERROR_REPLIES, HELP_REPLY, UNAVAILABLE_REPLY, money
+from app.bot.replies import (
+    CANCELLED_REPLY,
+    ERROR_REPLIES,
+    HELP_REPLY,
+    UNAVAILABLE_REPLY,
+    ask_batch_payment,
+    money,
+)
 from app.config import Settings
 from app.domain.enums import EXPENSE_CATEGORIES, PaymentMethod
 from app.parsing.ollama import LLMUnavailable
-from app.parsing.schema import ParsedExpense, ParsingError, Reason
-from app.persistence.models import Entry
+from app.parsing.schema import ParsedBatch, ParsedExpense, ParsingError, Reason
+from app.persistence.models import Card, Entry, ExpenseDraft
 from app.voice.transcriber import TranscriptionUnavailable
 
 ALLOWED_ID = 111
@@ -131,11 +138,11 @@ async def test_group_message_is_ignored() -> None:
 
 
 class FakeInterpreter:
-    def __init__(self, result: ParsedExpense | Exception) -> None:
+    def __init__(self, result: ParsedExpense | ParsedBatch | Exception) -> None:
         self.result = result
         self.calls: list[tuple[str, date]] = []
 
-    async def interpret(self, text: str, today: date) -> ParsedExpense:
+    async def interpret(self, text: str, today: date) -> ParsedExpense | ParsedBatch:
         self.calls.append((text, today))
         await asyncio.sleep(0.1)  # Lets the typing indicator start.
         if isinstance(self.result, Exception):
@@ -579,6 +586,158 @@ async def test_start_explains_what_is_understood() -> None:
         HELP_REPLY,
     )
     assert interpreter.calls == []
+
+
+MARKET = {
+    "description": "Mercado",
+    "category": "Mercado",
+    "payment_method": "Pix",
+    "amount": Decimal("50"),
+    "total_months": None,
+}
+PHARMACY = {**MARKET, "description": "Farmácia", "category": "Saúde", "amount": Decimal("30")}
+
+
+async def ask_batch(
+    store: DraftStore, *items: dict[str, Any], failures: Any = (), voice: str | None = None
+) -> list[SendMessage]:
+    """The real store, because the screens depend on what is left in the batch."""
+    batch = ParsedBatch(tuple(enumerate(expense(**item) for item in items)), failures)
+    if voice:
+        sent = await speak(FakeTranscriber(voice), interpreter=FakeInterpreter(batch), drafts=store)
+    else:
+        sent = await deliver(
+            ALLOWED_ID, text="gastos", interpreter=FakeInterpreter(batch), drafts=store
+        )
+    return [method for method in sent if isinstance(method, SendMessage)]
+
+
+@pytest.fixture
+def store(engine: Engine, db: Session) -> DraftStore:
+    return DraftStore(engine)
+
+
+async def test_batch_is_listed_and_saved_with_one_tap(store: DraftStore, db: Session) -> None:
+    [message] = await ask_batch(store, MARKET, PHARMACY)
+
+    assert message.text == (
+        "Entendi 2 gastos (total R$ 80,00)\n\n"
+        "1. Mercado · R$ 50,00\n"
+        "   Mercado · Pix · 29/12/2026\n"
+        "2. Farmácia · R$ 30,00\n"
+        "   Saúde · Pix · 29/12/2026"
+    )
+    assert list(buttons(message)) == ["Confirmar os 2", "Editar", "Cancelar tudo"]
+
+    confirm = buttons(message)["Confirmar os 2"]
+    edit = edited(await tap(confirm, store))
+    assert edit.text.startswith("✅ Salvo\n2 gastos (total R$ 80,00)")
+    assert buttons(edit) == {}
+    assert set(db.scalars(select(Entry.description))) == {"Mercado", "Farmácia"}
+    assert "já foi respondido" in (notice(await tap(confirm, store)) or "")
+
+
+async def test_batch_shows_installments_and_people(store: DraftStore, db: Session) -> None:
+    db.add(Card(payment_method="Nubank", closing_day=3, due_day=10))
+    db.commit()
+    [message] = await ask_batch(store, {}, {**MARKET, "payment_method": "Nubank", "person": "mãe"})
+
+    assert "(total R$ 350,00)" in message.text
+    assert "1. Tênis · 3x de R$ 100,00\n" in message.text
+    assert "29/12/2026 · 1ª parcela 10/01/2027\n" in message.text
+    assert message.text.endswith("29/12/2026 · vence 10/01/2027 · de quem é: mãe")
+
+
+async def test_batch_warns_once_about_a_card_without_dates(store: DraftStore, db: Session) -> None:
+    [message] = await ask_batch(store, {}, {}, MARKET)
+    assert message.text.count("Cadastre o fechamento e o vencimento do Nubank") == 1
+
+    assert "Cadastre" in (notice(await tap(buttons(message)["Confirmar os 3"], store)) or "")
+    assert db.scalars(select(Entry)).all() == []
+
+
+async def test_edits_one_expense_of_the_batch(store: DraftStore) -> None:
+    [message] = await ask_batch(store, MARKET, PHARMACY)
+    items = edited(await tap(buttons(message)["Editar"], store))
+    assert list(buttons(items)) == ["1. Mercado", "2. Farmácia", "Voltar"]
+    assert edited(await tap(buttons(items)["Voltar"], store)).text == message.text
+
+    menu = edited(await tap(buttons(items)["2. Farmácia"], store))
+    assert menu.text.startswith("Farmácia\nR$ 30,00\n")
+    assert list(buttons(menu)) == ["Categoria", "Pagamento", "Remover", "Voltar"]
+    assert edited(await tap(buttons(menu)["Voltar"], store)).text == message.text
+
+    options = edited(await tap(buttons(menu)["Pagamento"], store))
+    changed = edited(await tap(buttons(options)["Alelo"], store))
+    assert "   Mercado · Pix ·" in changed.text
+    assert "   Saúde · Alelo ·" in changed.text
+    assert "Confirmar os 2" in buttons(changed)
+
+
+async def test_removes_expenses_until_none_is_left(store: DraftStore, db: Session) -> None:
+    [message] = await ask_batch(store, MARKET, PHARMACY)
+    items = buttons(edited(await tap(buttons(message)["Editar"], store)))
+    first = buttons(edited(await tap(items["1. Mercado"], store)))
+    left = edited(await tap(first["Remover"], store))
+    assert left.text.startswith("Entendi 1 gasto (total R$ 30,00)\n\n1. Farmácia")
+    assert "Confirmar" in buttons(left)
+
+    second = buttons(edited(await tap(items["2. Farmácia"], store)))
+    assert edited(await tap(second["Remover"], store)).text == CANCELLED_REPLY
+    assert db.scalars(select(Entry)).all() == []
+
+
+async def test_cancels_the_batch(store: DraftStore) -> None:
+    [message] = await ask_batch(store, MARKET, PHARMACY)
+    assert edited(await tap(buttons(message)["Cancelar tudo"], store)).text == CANCELLED_REPLY
+
+
+async def test_batch_asks_for_what_is_missing(store: DraftStore) -> None:
+    unpaid = {**PHARMACY, "payment_method": None}
+    [message] = await ask_batch(store, MARKET, {**unpaid, "category": None}, unpaid)
+    assert message.text.endswith("Qual é a categoria de 2. Farmácia?")
+    assert list(buttons(message)) == [*EXPENSE_CATEGORIES, "Remover", "Cancelar tudo"]
+    assert all(len(data.encode()) <= 64 for data in buttons(message).values())
+
+    edit = edited(await tap(buttons(message)["Presentes"], store))
+    assert "Como foram pagos o 2 e o 3?" in edit.text
+    assert list(buttons(edit)) == [*PaymentMethod, "Cancelar tudo"]
+    assert all(len(data.encode()) <= 64 for data in buttons(edit).values())
+
+    done = edited(await tap(buttons(edit)["Dinheiro"], store))
+    assert (done.text.count("Dinheiro"), done.text.count("Pix")) == (2, 1)
+    assert "Confirmar os 3" in buttons(done)
+
+
+@pytest.mark.parametrize(
+    ("numbers", "question"),
+    [
+        ([2], "Como foi pago o 2?"),
+        ([1, 2, 4], "Como foram pagos o 1, o 2 e o 4?"),
+        ([1, 2, 3, 4, 5], "Como foram pagos todos?"),
+    ],
+)
+def test_payment_question_names_the_expenses(numbers: list[int], question: str) -> None:
+    assert ask_batch_payment(numbers, 5).startswith(question)
+
+
+async def test_what_was_not_understood_gets_its_own_message(store: DraftStore) -> None:
+    failures = (("recebi 200", Reason.NOT_EXPENSE),)
+    message, warning = await ask_batch(store, MARKET, failures=failures, voice="Mercado 50...")
+
+    assert message.text.startswith('🎤 Ouvi: "Mercado 50..."\n\nEntendi 1 gasto')
+    assert warning.text == (
+        f'⚠️ Ficou de fora:\n\n"recebi 200"\n{ERROR_REPLIES[Reason.NOT_EXPENSE]}'
+    )
+    confirm = buttons(message)["Confirmar"]
+    assert edited(await tap(confirm, store, text=message.text)).text.startswith("🎤 Ouvi")
+
+
+async def test_nothing_understood_creates_no_drafts(store: DraftStore, db: Session) -> None:
+    [warning] = await ask_batch(store, failures=(("pão", Reason.AMOUNT),))
+
+    assert "Ficou de fora" in warning.text
+    assert db.scalars(select(ExpenseDraft)).all() == []
 
 
 def test_money_uses_the_brazilian_format() -> None:

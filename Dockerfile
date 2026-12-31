@@ -11,6 +11,8 @@ WORKDIR /srv
 ENV UV_LINK_MODE=copy PYTHONUNBUFFERED=1 PATH="/srv/.venv/bin:$PATH"
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-cache
+# Where the voice model finds the CUDA library installed by uv.
+ENV LD_LIBRARY_PATH=/srv/.venv/lib/python3.12/site-packages/nvidia/cublas/lib
 COPY alembic.ini ./
 COPY migrations ./migrations
 COPY app ./app

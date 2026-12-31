@@ -11,8 +11,8 @@ from pydantic import ValidationError
 
 from app.domain.enums import Category, EntryKind, PaymentMethod
 from app.parsing.interpreter import MAX_TEXT_LENGTH, Interpreter
-from app.parsing.ollama import LLMUnavailable, OllamaClient
-from app.parsing.schema import ParsedExpense, ParsingError, RawExpense, Reason, validate
+from app.parsing.ollama import MAX_SPLIT_TOKENS, LLMUnavailable, OllamaClient
+from app.parsing.schema import ParsedExpense, ParsingError, RawBatch, RawExpense, Reason, validate
 from app.parsing.text import find_amounts, find_date, find_installments, installment_value
 
 TODAY = date(2026, 12, 30)
@@ -260,6 +260,21 @@ async def test_interprets_with_the_schema(serve: Any) -> None:
     assert sent["options"]["temperature"] == 0
     assert sent["options"]["num_gpu"] == 0
     assert sent["messages"][-1] == {"role": "user", "content": "mercado 50 no pix"}
+
+
+async def test_the_model_leaves_the_memory_when_idle(serve: Any) -> None:
+    handler, requests = replies("{}")
+    await OllamaClient(await serve(handler), "modelo", idle_minutes=7).extract("oi")
+
+    assert requests[0]["keep_alive"] == "7m"
+
+
+async def test_split_uses_its_own_schema(serve: Any) -> None:
+    handler, requests = replies("{}")
+    await OllamaClient(await serve(handler), "modelo").split("mercado 50 e farmácia 30")
+
+    assert requests[0]["format"] == RawBatch.model_json_schema()
+    assert requests[0]["options"]["num_predict"] == MAX_SPLIT_TOKENS
 
 
 async def test_numbers_in_words_reach_the_model_as_digits(serve: Any) -> None:

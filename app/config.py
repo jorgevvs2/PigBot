@@ -1,6 +1,6 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     # Voice messages. Without a model, the bot only understands text.
     whisper_model: str | None = None
     whisper_model_dir: str | None = None
+    # "cuda" needs an NVIDIA GPU and the CUDA libraries, which the Docker image has.
+    whisper_device: Literal["cpu", "cuda"] = "cpu"
+
+    # Without use for this long, the models leave the memory until the next message.
+    idle_minutes: int = Field(default=5, ge=1)
 
     database_url: SecretStr | None = None
     # Enable when the site is served over HTTPS.

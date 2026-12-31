@@ -40,16 +40,45 @@ def test_empty_values_are_treated_as_unset(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "")
     monkeypatch.setenv("TELEGRAM_ALLOWED_USER_IDS", "")
     monkeypatch.setenv("LLM_BASE_URL", "")
+    monkeypatch.setenv("WHISPER_DEVICE", "")
 
     settings = load_settings()
 
     assert settings.telegram_bot_token is None
     assert settings.llm_base_url == "http://127.0.0.1:11434"
     assert settings.telegram_allowed_user_ids == frozenset()
+    assert settings.whisper_device == "cpu"
 
 
 def test_rejects_non_numeric_user_id(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TELEGRAM_ALLOWED_USER_IDS", "111,abc")
+
+    with pytest.raises(ValidationError):
+        load_settings()
+
+
+def test_reads_whisper_device(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("WHISPER_DEVICE", "cuda")
+
+    assert load_settings().whisper_device == "cuda"
+
+
+def test_rejects_unknown_whisper_device(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("WHISPER_DEVICE", "gpu")
+
+    with pytest.raises(ValidationError):
+        load_settings()
+
+
+def test_idle_minutes(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert load_settings().idle_minutes == 5
+
+    monkeypatch.setenv("IDLE_MINUTES", "10")
+    assert load_settings().idle_minutes == 10
+
+
+def test_rejects_idle_minutes_below_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("IDLE_MINUTES", "0")
 
     with pytest.raises(ValidationError):
         load_settings()

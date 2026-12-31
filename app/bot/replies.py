@@ -1,6 +1,8 @@
+from collections.abc import Iterable, Sequence
 from decimal import Decimal
 
 from app.bot.drafts import Preview
+from app.domain.enums import PaymentMethod
 from app.parsing.interpreter import MAX_TEXT_LENGTH
 from app.parsing.schema import Reason
 
@@ -12,7 +14,8 @@ START_REPLY = (
 )
 HELP_REPLY = (
     f"Oi! Eu sou o Pig Bot. Me conte um gasto, como {EXAMPLE}, confira o que entendi "
-    "e toque em Confirmar. Ele aparece no site."
+    "e toque em Confirmar. Ele aparece no site. Pode mandar vários de uma vez, como "
+    '"mercado 50 e farmácia 30 no pix".'
 )
 TEXT_REPLY = "Recebi sua mensagem. Ainda não sei registrar gastos, então nada foi salvo."
 UNSUPPORTED_REPLY = "Por enquanto, só entendo mensagens de texto."
@@ -40,12 +43,16 @@ DATABASE_NOTICE = "O banco não respondeu. Tente de novo daqui a pouco."
 
 ASK_CATEGORY = "Qual é a categoria?"
 ASK_PAYMENT = "Como foi pago?"
+ASK_ITEM = "Qual deles?"
+MAX_LABEL_LENGTH = 40
 
 ERROR_REPLIES = {
     Reason.NOT_EXPENSE: (
         f"Só entendo gastos únicos e parcelados, como {EXAMPLE}. Para o resto, use o site."
     ),
-    Reason.MULTIPLE: "Parece que há mais de um gasto aí. Mande um por mensagem.",
+    Reason.MULTIPLE: (
+        "Vi mais de um gasto, mas não consegui separar todos com segurança. Mande um por mensagem."
+    ),
     Reason.AMOUNT: 'Não achei o valor. Escreva em números, como "mercado 50" ou "mercado 12,90".',
     Reason.INSTALLMENTS: 'Não entendi as parcelas. Escreva como "300 em 3x" ou "3x de 100".',
     Reason.DATE: 'Não entendi a data. Use "ontem", "dia 5" ou "05/12".',
@@ -96,9 +103,63 @@ def summary(preview: Preview) -> str:
     if expense.person:
         lines.append(f"De quem é: {expense.person}")
     if counts_on is None:
-        lines += [
-            "",
-            f"⚠️ Cadastre o fechamento e o vencimento do {expense.payment_method} no site, "
-            "em Cartões, antes de confirmar.",
-        ]
+        lines += ["", card_warning(expense.payment_method)]
     return "\n".join(lines)
+
+
+def card_warning(card: PaymentMethod | None) -> str:
+    return (
+        f"⚠️ Cadastre o fechamento e o vencimento do {card} no site, em Cartões, antes de confirmar."
+    )
+
+
+def batch_summary(previews: Sequence[Preview]) -> str:
+    total = money(sum((preview.expense.total for preview in previews), Decimal(0)))
+    count = f"{len(previews)} gastos" if len(previews) > 1 else "1 gasto"
+    lines = [f"{count} (total {total})", ""]
+    for number, preview in enumerate(previews, 1):
+        expense, counts_on = preview.expense, preview.counts_on
+        amount = money(expense.amount)
+        if expense.total_months is not None:
+            amount = f"{expense.total_months}x de {amount}"
+        lines.append(f"{number}. {name(preview)} · {amount}")
+        details = [expense.category, expense.payment_method, f"{expense.purchase_date:%d/%m/%Y}"]
+        if counts_on is not None and counts_on != expense.purchase_date:
+            label = "vence" if expense.total_months is None else "1ª parcela"
+            details.append(f"{label} {counts_on:%d/%m/%Y}")
+        if expense.person:
+            details.append(f"de quem é: {expense.person}")
+        lines.append("   " + " · ".join(detail for detail in details if detail))
+    # In the order they appear, once each.
+    for card in dict.fromkeys(p.expense.payment_method for p in previews if p.counts_on is None):
+        lines += ["", card_warning(card)]
+    return "\n".join(lines)
+
+
+def name(preview: Preview) -> str:
+    return preview.expense.description or preview.expense.category or "Gasto"
+
+
+def item_label(number: int, preview: Preview) -> str:
+    label = f"{number}. {name(preview)}"
+    return label if len(label) <= MAX_LABEL_LENGTH else label[: MAX_LABEL_LENGTH - 1] + "…"
+
+
+def ask_batch_category(number: int, preview: Preview) -> str:
+    return f"Qual é a categoria de {item_label(number, preview)}?"
+
+
+def ask_batch_payment(numbers: Sequence[int], total: int) -> str:
+    if len(numbers) == 1:
+        return f"Como foi pago o {numbers[0]}?"
+    if len(numbers) == total:
+        which = "todos"
+    else:
+        which = ", ".join(f"o {n}" for n in numbers[:-1]) + f" e o {numbers[-1]}"
+    return f"Como foram pagos {which}? Se forem diferentes, corrija depois em Editar."
+
+
+def left_out(failures: Iterable[tuple[str, Reason]]) -> str:
+    """Its own message, so that the buttons of the others do not erase it."""
+    parts = [f'"{snippet}"\n{ERROR_REPLIES[reason]}' for snippet, reason in failures]
+    return "\n\n".join(["⚠️ Ficou de fora:", *parts])
