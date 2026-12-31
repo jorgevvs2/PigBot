@@ -198,6 +198,8 @@ cd frontend && npm test && npm run build
 
 Os testes da API precisam do banco no ar. Eles usam um banco separado, com o sufixo `_test`, criado e apagado a cada execução.
 
+O GitHub Actions roda essas checagens em cada PR, procura segredos e arquivos proibidos no histórico e monta a imagem Docker quando as dependências mudam. O merge na `main` só é liberado quando tudo passa.
+
 ## Estrutura
 
 | Caminho | Conteúdo |

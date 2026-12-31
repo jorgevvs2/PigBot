@@ -69,7 +69,7 @@ Registrada em [0007](decisions/0007-comprovantes-de-pix.md):
 - [x] Mínimo de 8 caracteres na senha (`MIN_PASSWORD_LENGTH`)
 - [ ] Trocar as senhas criadas antes do mínimo de 8 caracteres
 - [ ] Limite de tentativas de login
-- [ ] Integração contínua com testes e lint
+- [x] Integração contínua com testes e lint
 
 ## Fase 3: Bot do Telegram
 
