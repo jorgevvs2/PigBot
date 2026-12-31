@@ -12,7 +12,7 @@ Site e backend que substituem a planilha. O desenho está em [superpowers/specs]
 
 ## Registro pelo Telegram
 
-1. O usuário envia uma mensagem de texto ou de voz. A voz é transcrita no servidor.
+1. O usuário envia uma mensagem de texto, uma mensagem de voz ou a foto de um comprovante de Pix. A voz e a foto são lidas no servidor.
 2. O LLM extrai os dados do gasto.
 3. A aplicação valida o resultado.
 4. O bot pede confirmação por botões: Confirmar, Editar ou Cancelar.
@@ -21,7 +21,7 @@ Site e backend que substituem a planilha. O desenho está em [superpowers/specs]
 
 ## Fora de escopo agora
 
-- Foto de nota
+- Foto de nota e de outros comprovantes que não sejam de Pix
 - Integração bancária
 - Multimoeda
 - Investimentos
