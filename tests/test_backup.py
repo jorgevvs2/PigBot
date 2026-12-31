@@ -6,6 +6,8 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+PIX_ID = "E1823612020270108143512345678901"
+
 
 def record(**changes: Any) -> dict[str, Any]:
     return {
@@ -264,6 +266,8 @@ def test_amounts_are_exact(client: TestClient) -> None:
         backup(record(), record(id="x", title=" ")),
         backup(record(), "texto"),
         backup(record(title="a\0b")),
+        backup(record(pixId=PIX_ID), record(id="x", pixId=PIX_ID)),
+        backup(record(pixId=PIX_ID[:-1])),
         backup(record(), investInitial=-10),
         backup(record(), goals=[{"id": "1", "title": "Casa", "initial": -5}]),
     ],
@@ -279,3 +283,37 @@ def test_a_bad_file_changes_nothing(client: TestClient, data: Any) -> None:
 def test_not_json_and_too_large(client: TestClient) -> None:
     for content, expected in ((b"{", 422), (b"\xff\xfe", 422), (b" " * 2_000_001, 413)):
         assert client.post("/api/backup", content=content).status_code == expected
+
+
+@pytest.mark.parametrize("replace", [False, True])
+def test_pix_id_survives_a_backup(client: TestClient, replace: bool) -> None:
+    data = backup(record(pixId=PIX_ID), record(id="sem"))
+    for _ in range(2):
+        assert send(client, data, replace=replace).status_code == 200
+
+    records = by_id(export(client))
+    assert records["planner-1"]["pixId"] == PIX_ID
+    assert "pixId" not in records["sem"]
+
+
+def test_old_file_keeps_the_pix_id(client: TestClient) -> None:
+    send(client, backup(record(pixId=PIX_ID)))
+    send(client, backup(record(title="Feira")))
+
+    [entry] = export(client)["records"]
+    assert (entry["title"], entry["pixId"]) == ("Feira", PIX_ID)
+
+
+def test_pix_id_of_another_entry(client: TestClient) -> None:
+    send(client, backup(record(pixId=PIX_ID)))
+    again = backup(record(id="outro", title="Feira", pixId=PIX_ID))
+
+    preview = send(client, again, dry_run=True).json()
+    response = send(client, again)
+
+    assert response.status_code == 200
+    assert response.json()["warnings"] == preview["warnings"]
+    assert "Feira" in preview["warnings"][0]
+    records = by_id(export(client))
+    assert records["planner-1"]["pixId"] == PIX_ID
+    assert "pixId" not in records["outro"]
