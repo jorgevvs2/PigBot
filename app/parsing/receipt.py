@@ -1,0 +1,174 @@
+"""Pix receipts. What the LLM extracts only counts when it is also in the image's transcript."""
+
+import re
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from enum import StrEnum
+from typing import Literal
+
+from pydantic import BaseModel, ValidationError
+
+from app.domain.enums import EXPENSE_CATEGORIES, PaymentMethod
+from app.parsing.schema import ParsedExpense
+from app.parsing.text import MONTHS, find_amounts, fold, mentions
+
+MAX_CAPTION_LENGTH = 200
+MAX_NAME_LENGTH = 200
+
+_AMOUNT = r"\d{1,3}(?:\.\d{3})+|\d+"
+# With cents or with R$, so that pieces of documents and of the transaction's id do not count.
+_MONEY = re.compile(
+    rf"(?<![\d.,/-])(?P<cents>(?:{_AMOUNT}),\d{{2}})(?![\d,/-])"
+    rf"|R\$\s*(?P<whole>{_AMOUNT})(?![\d.,]*\d)"
+)
+
+# These run on folded text: lowercase, without accents.
+_MONTHS = tuple(fold(month) for month in MONTHS)
+_MONTH = "|".join(f"{month}|{month[:3]}" for month in _MONTHS)
+_NUMERIC_DATE = re.compile(r"(?<![\d./-])(\d{1,2})([/.-])(\d{1,2})\2(\d{4}|\d{2})(?![\d/-])")
+_NAMED_DATE = re.compile(
+    rf"(?<![\d./-])(\d{{1,2}})(?: de |[ /-])({_MONTH})\b\.?(?: de |[ /-])(\d{{4}})(?!\d)"
+)
+_ISO_DATE = re.compile(r"(?<![\d-])(\d{4})-(\d{2})-(\d{2})(?![\d-])")
+
+# E, the bank, the time in UTC and a sequence: 32 characters, which may be split into lines.
+_PIX_ID = re.compile(
+    r"(?<![A-Za-z0-9])E\s*(?:\d\s*){20}(?:[A-Za-z0-9]\s*){10}[A-Za-z0-9](?![A-Za-z0-9])"
+)
+# "Recebido por" names who got a Pix that was sent.
+_RECEIVED = re.compile(r"\b(?:pix recebido|transferencia recebida)\b(?! por\b)|\bvoce recebeu\b")
+_SCHEDULED = re.compile(
+    r"\b(?:pix agendado|transferencia agendada|agendamento de pix|agendamento realizado"
+    r"|agendado para)\b"
+)
+
+
+class ReceiptReason(StrEnum):
+    NOT_PIX = "not_pix"
+    RECEIVED = "received"
+    SCHEDULED = "scheduled"
+    UNREADABLE = "unreadable"
+    CAPTION_TOO_LONG = "caption_too_long"
+
+
+class ReceiptError(Exception):
+    def __init__(self, reason: ReceiptReason) -> None:
+        super().__init__(reason.value)
+        self.reason = reason
+
+
+class RawReceipt(BaseModel):
+    """What the LLM answers. No defaults, so that the JSON Schema requires every field."""
+
+    amount: str | None
+    # YYYY-MM-DD. A string, because what cannot be read is refused by us, not retried.
+    date: str | None
+    recipient: str | None
+    category: Literal[tuple(c.value for c in EXPENSE_CATEGORIES)] | None  # type: ignore[valid-type]
+
+
+@dataclass(frozen=True)
+class ParsedReceipt:
+    expense: ParsedExpense
+    recipient: str | None
+    # Identifies the transaction, whoever sends the receipt. None when it cannot be read.
+    pix_id: str | None
+    # The image also shows another amount, such as the balance.
+    other_amounts: bool
+
+
+def find_money(text: str) -> list[Decimal]:
+    return [find_amounts(match["cents"] or match["whole"])[0] for match in _MONEY.finditer(text)]
+
+
+def find_full_dates(text: str) -> set[date]:
+    """Only dates with the year. Receipts have it, and guessing it is a risk."""
+    text = fold(text)
+    parts = [(m[4], m[3], m[1]) for m in _NUMERIC_DATE.finditer(text)]
+    parts += [(m[3], _month(m[2]), m[1]) for m in _NAMED_DATE.finditer(text)]
+    parts += [(m[1], m[2], m[3]) for m in _ISO_DATE.finditer(text)]
+    found = set()
+    for year, month, day in parts:
+        try:
+            found.add(date(int(year) if len(year) == 4 else 2000 + int(year), int(month), int(day)))
+        except ValueError:
+            continue
+    return found
+
+
+def _month(name: str) -> int:
+    return [month[:3] for month in _MONTHS].index(name[:3]) + 1
+
+
+def find_pix_id(text: str) -> str | None:
+    match = _PIX_ID.search(text)
+    return "".join(match[0].split()) if match else None
+
+
+def check_kind(transcript: str) -> None:
+    """Refuses what is not a Pix that was already sent."""
+    if not mentions(transcript, "pix") and find_pix_id(transcript) is None:
+        raise ReceiptError(ReceiptReason.NOT_PIX)
+    # Line by line: "Comprovante Pix" followed by "Recebido por" is not a received Pix.
+    lines = [_one_line(line) for line in fold(transcript).splitlines()]
+    if any(_RECEIVED.search(line) for line in lines):
+        raise ReceiptError(ReceiptReason.RECEIVED)
+    if any(_SCHEDULED.search(line) for line in lines):
+        raise ReceiptError(ReceiptReason.SCHEDULED)
+
+
+def validate_receipt(
+    raw: RawReceipt, transcript: str, caption: str | None, today: date
+) -> ParsedReceipt:
+    check_kind(transcript)
+    caption = _one_line(caption or "")
+    amounts = find_money(transcript)
+    amount = _amount(raw, amounts)
+    recipient = _recipient(raw, transcript)
+    try:
+        expense = ParsedExpense(
+            description=caption or recipient,
+            # Without a caption, nothing says what the money was for.
+            category=raw.category if caption else None,
+            payment_method=PaymentMethod.PIX,
+            amount=amount,
+            total_months=None,
+            purchase_date=_date(raw, transcript, today),
+            person=None,
+        )
+    except ValidationError:
+        raise ReceiptError(ReceiptReason.UNREADABLE) from None
+    return ParsedReceipt(
+        expense=expense,
+        recipient=recipient,
+        pix_id=find_pix_id(transcript),
+        other_amounts=any(other not in (0, amount) for other in amounts),
+    )
+
+
+def _amount(raw: RawReceipt, amounts: list[Decimal]) -> Decimal:
+    answered = find_amounts(raw.amount or "")
+    if len(answered) != 1 or answered[0] not in amounts:
+        raise ReceiptError(ReceiptReason.UNREADABLE)
+    return answered[0]
+
+
+def _date(raw: RawReceipt, transcript: str, today: date) -> date:
+    try:
+        day = date.fromisoformat(raw.date or "")
+    except ValueError:
+        raise ReceiptError(ReceiptReason.UNREADABLE) from None
+    if day > today or day not in find_full_dates(transcript):
+        raise ReceiptError(ReceiptReason.UNREADABLE)
+    return day
+
+
+def _recipient(raw: RawReceipt, transcript: str) -> str | None:
+    name = _one_line(raw.recipient or "")
+    found = name and len(name) <= MAX_NAME_LENGTH and mentions(_one_line(transcript), name)
+    return name if found else None
+
+
+def _one_line(text: str) -> str:
+    return " ".join(text.split())
