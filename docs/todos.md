@@ -57,6 +57,7 @@ Registrada em [0007](decisions/0007-comprovantes-de-pix.md):
 - [x] Importação da planilha com conferência dos totais
 - [x] Contêiner único com API e site
 - [x] Exportação e importação dos dados em JSON, no formato do Samyllab
+- [ ] Demonstração do site no GitHub Pages, com dados fictícios
 - [x] Seções do Samyllab: calendário, cartões, reembolsos, metas livres, investimentos e gráficos do ano
 
 ## Fase 2: Servidor

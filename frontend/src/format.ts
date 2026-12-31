@@ -1,3 +1,5 @@
+import { DEMO, DEMO_TODAY } from "./demo";
+
 const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const monthName = new Intl.DateTimeFormat("pt-BR", { month: "long", timeZone: "UTC" });
 
@@ -20,11 +22,13 @@ export function toMoneyInput(value: string): string {
 }
 
 export function currentMonth(): string {
+  if (DEMO) return DEMO_TODAY.slice(0, 7);
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 }
 
 export function today(): string {
+  if (DEMO) return DEMO_TODAY;
   return `${currentMonth()}-${String(new Date().getDate()).padStart(2, "0")}`;
 }
 

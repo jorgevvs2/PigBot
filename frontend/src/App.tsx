@@ -9,6 +9,7 @@ import { LoadError } from "./components/LoadError";
 import { Loading } from "./components/Loading";
 import { Splash } from "./components/Splash";
 import { Toast } from "./components/Toast";
+import { DEMO, REPOSITORY } from "./demo";
 import { currentMonth } from "./format";
 import { useArrivals, useMotionToggle } from "./motion";
 import { FinancePage, TABS } from "./pages/FinancePage";
@@ -72,12 +73,19 @@ function Site({ user }: { user: User }) {
           >
             <Icon name={motion.on ? "pause" : "play"} />
           </button>
-          <button className="link" onClick={logout}>
-            Sair
-          </button>
+          {!DEMO && (
+            <button className="link" onClick={logout}>
+              Sair
+            </button>
+          )}
         </div>
       </header>
       <main ref={main}>
+        {DEMO && (
+          <p className="demo-notice">
+            Demonstração com dados fictícios. <a href={REPOSITORY}>Ver o projeto no GitHub</a>
+          </p>
+        )}
         <div className="page">
           <Routes>
             <Route path="/mes/:month/:section?" element={<FinancePage />} />

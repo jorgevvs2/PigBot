@@ -8,6 +8,7 @@ __pycache__/
 # Frontend
 node_modules/
 dist/
+dist-demo/
 *.tsbuildinfo
 
 # Capturas do Playwright
