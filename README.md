@@ -1,6 +1,6 @@
 # Pig Bot
 
-Controle de finanças do casal (nome provisório). Esta versão tem o site, a API e o banco de dados, e substitui a planilha de planejamento. Gastos também podem ser enviados ao bot do Telegram, que os interpreta com um LLM local e salva depois da confirmação.
+Um app de controle de finanças feito com uma integração ao Telegram via Bot para receber comandos personalizados interpretados por uma LLM para salvar dados financeiros.
 
 O andamento está em [docs/todos.md](docs/todos.md) e o contexto, em [docs/briefing.md](docs/briefing.md).
 
