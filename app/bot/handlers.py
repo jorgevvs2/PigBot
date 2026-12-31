@@ -9,13 +9,14 @@ from aiogram import Bot, Dispatcher, F
 from aiogram.enums import ChatType
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.filters import CommandStart
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message, Update
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message, PhotoSize, Update
 from aiogram.utils.chat_action import ChatActionSender
 from aiohttp import ClientError
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.bot import keyboards
 from app.bot.drafts import (
+    AlreadyRegistered,
     CardNotConfigured,
     DraftIncomplete,
     DraftNotFound,
@@ -35,36 +36,45 @@ from app.bot.replies import (
     ERROR_REPLIES,
     GONE_NOTICE,
     HELP_REPLY,
+    IMAGE_FILE_REPLY,
     INCOMPLETE_NOTICE,
     MAX_VOICE_SECONDS,
+    PDF_REPLY,
+    PHOTO_FAILED_REPLY,
+    RECEIPT_REPLIES,
     SAVED_PREFIX,
     START_REPLY,
     TEXT_REPLY,
     UNAVAILABLE_REPLY,
     UNSUPPORTED_REPLY,
-    UNSUPPORTED_WITH_VOICE_REPLY,
     VOICE_FAILED_REPLY,
     VOICE_OFF_REPLY,
     VOICE_SILENT_REPLY,
     VOICE_TOO_LONG_REPLY,
+    already_registered,
     ask_batch_category,
     ask_batch_payment,
     batch_summary,
+    header_in,
     heard,
-    heard_in,
     item_label,
     left_out,
+    receipt_header,
     summary,
+    unsupported,
 )
 from app.domain.enums import Category, PaymentMethod
 from app.parsing.interpreter import Interpreter
 from app.parsing.ollama import LLMUnavailable
+from app.parsing.receipt import ReceiptError, ReceiptReader, check_caption
 from app.parsing.schema import ParsedBatch, ParsingError
 from app.voice.transcriber import Transcriber, TranscriptionUnavailable
 
 logger = logging.getLogger(__name__)
 
 TIMEZONE = ZoneInfo("America/Sao_Paulo")
+# Larger photos would take too much of what the model can read at once.
+MAX_PHOTO_SIDE = 1280
 
 type Screen = tuple[str, InlineKeyboardMarkup | None]
 
@@ -74,6 +84,7 @@ def build_dispatcher(
     interpreter: Interpreter | None = None,
     drafts: DraftStore | None = None,
     transcriber: Transcriber | None = None,
+    receipts: ReceiptReader | None = None,
 ) -> Dispatcher:
     """Without an interpreter and a place for the drafts, the bot only acknowledges messages."""
     dispatcher = Dispatcher()
@@ -169,10 +180,57 @@ def build_dispatcher(
         for reply, keyboard in screens:
             await message.answer(reply, reply_markup=keyboard)
 
+    async def understand_receipt(message: Message, bot: Bot, update: Update) -> Screen:
+        assert receipts is not None and drafts is not None and message.photo is not None
+        try:
+            check_caption(message.caption)
+            image = await bot.download(best_photo(message.photo))
+            if image is None:
+                return PHOTO_FAILED_REPLY, None
+            today = message.date.astimezone(TIMEZONE).date()
+            receipt = await receipts.read(image.read(), message.caption, today)
+            id = draft_id(update.update_id, message.chat.id, message.message_id)
+            reply, keyboard = draft_screen(
+                await asyncio.to_thread(
+                    drafts.create, id, message.chat.id, receipt.expense, receipt.pix_id
+                )
+            )
+            return receipt_header(receipt) + reply, keyboard
+        except ReceiptError as error:
+            return RECEIPT_REPLIES[error.reason], None
+        except AlreadyRegistered as error:
+            return already_registered(error), None
+        except LLMUnavailable as error:
+            logger.error("LLM indisponível: %s.", error)
+            return UNAVAILABLE_REPLY, None
+        except SQLAlchemyError as error:
+            log_database_error(error)
+            return DATABASE_REPLY, None
+        except (TelegramAPIError, ClientError, TimeoutError) as error:
+            logger.error("Falha ao baixar a imagem: %s.", type(error).__name__)
+            return PHOTO_FAILED_REPLY, None
+
+    @dispatcher.message(F.photo)
+    async def photo(message: Message, bot: Bot, event_update: Update) -> None:
+        if not ready or receipts is None:
+            await message.answer(UNSUPPORTED_REPLY)
+            return
+        async with ChatActionSender.typing(chat_id=message.chat.id, bot=bot):
+            reply, keyboard = await understand_receipt(message, bot, event_update)
+        await message.answer(reply, reply_markup=keyboard)
+
     @dispatcher.message()
-    async def unsupported(message: Message) -> None:
-        has_voice = ready and transcriber is not None
-        await message.answer(UNSUPPORTED_WITH_VOICE_REPLY if has_voice else UNSUPPORTED_REPLY)
+    async def anything_else(message: Message) -> None:
+        mime_type = (message.document and message.document.mime_type) or ""
+        if ready and receipts is not None and mime_type == "application/pdf":
+            await message.answer(PDF_REPLY)
+        elif ready and receipts is not None and mime_type.startswith("image/"):
+            await message.answer(IMAGE_FILE_REPLY)
+        else:
+            has_voice, has_receipts = transcriber is not None, receipts is not None
+            await message.answer(
+                unsupported(voice=ready and has_voice, receipts=ready and has_receipts)
+            )
 
     @dispatcher.callback_query(DraftButton.filter())
     async def tap(callback: CallbackQuery, callback_data: DraftButton, bot: Bot) -> None:
@@ -192,6 +250,9 @@ def build_dispatcher(
         except DraftIncomplete:
             await callback.answer(INCOMPLETE_NOTICE, show_alert=True)
             return
+        except AlreadyRegistered as error:
+            await callback.answer(already_registered(error), show_alert=True)
+            return
         except SQLAlchemyError as error:
             log_database_error(error)
             await callback.answer(DATABASE_NOTICE, show_alert=True)
@@ -201,7 +262,7 @@ def build_dispatcher(
         previous = callback.message.text if isinstance(callback.message, Message) else None
         try:
             await bot.edit_message_text(
-                heard_in(previous) + reply,
+                header_in(previous) + reply,
                 chat_id=callback.message.chat.id,
                 message_id=callback.message.message_id,
                 reply_markup=keyboard,
@@ -216,6 +277,16 @@ def build_dispatcher(
         await callback.answer(GONE_NOTICE)
 
     return dispatcher
+
+
+def best_photo(sizes: Sequence[PhotoSize]) -> PhotoSize:
+    """The sharpest version that fits or, if none does, the smallest."""
+
+    def side(size: PhotoSize) -> int:
+        return max(size.width, size.height)
+
+    fitting = [size for size in sizes if side(size) <= MAX_PHOTO_SIDE]
+    return max(fitting, key=side) if fitting else min(sizes, key=side)
 
 
 def handle_tap(drafts: DraftStore, button: DraftButton, user_id: int) -> Screen:

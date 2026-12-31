@@ -12,6 +12,7 @@ from app.bot.handlers import build_dispatcher
 from app.config import Settings
 from app.parsing.interpreter import Interpreter
 from app.parsing.ollama import OllamaClient
+from app.parsing.receipt import ReceiptReader
 from app.voice.transcriber import Transcriber, TranscriptionUnavailable
 
 logger = logging.getLogger("app.bot")
@@ -25,18 +26,18 @@ async def run(settings: Settings) -> None:
             "TELEGRAM_ALLOWED_USER_IDS está vazio: ninguém será atendido. Envie uma mensagem "
             "ao bot, copie o id que aparecer aqui para o .env e reinicie."
         )
-    interpreter = drafts = None
+    interpreter = drafts = receipts = None
     if settings.llm_model:
         if settings.database_url is None:
             raise ValueError("Defina DATABASE_URL no .env. O bot salva os gastos no banco.")
         drafts = DraftStore(
             create_engine(settings.database_url.get_secret_value(), pool_pre_ping=True)
         )
-        interpreter = Interpreter(
-            OllamaClient(
-                settings.llm_base_url, settings.llm_model, idle_minutes=settings.idle_minutes
-            )
+        client = OllamaClient(
+            settings.llm_base_url, settings.llm_model, idle_minutes=settings.idle_minutes
         )
+        interpreter = Interpreter(client)
+        receipts = ReceiptReader(client)
     else:
         logger.warning("LLM_MODEL está vazio: o bot responde, mas não interpreta gastos.")
     transcriber = None
@@ -51,7 +52,7 @@ async def run(settings: Settings) -> None:
         # Telegram refuses polling while a webhook is registered.
         await bot.delete_webhook(drop_pending_updates=False)
         dispatcher = build_dispatcher(
-            settings.telegram_allowed_user_ids, interpreter, drafts, transcriber
+            settings.telegram_allowed_user_ids, interpreter, drafts, transcriber, receipts
         )
         # In the background: text messages do not wait for it.
         loading = asyncio.create_task(load_voice(transcriber)) if transcriber else None

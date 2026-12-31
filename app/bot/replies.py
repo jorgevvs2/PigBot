@@ -1,9 +1,10 @@
 from collections.abc import Iterable, Sequence
 from decimal import Decimal
 
-from app.bot.drafts import Preview
+from app.bot.drafts import AlreadyRegistered, Preview
 from app.domain.enums import PaymentMethod
 from app.parsing.interpreter import MAX_TEXT_LENGTH
+from app.parsing.receipt import MAX_CAPTION_LENGTH, ParsedReceipt, ReceiptReason
 from app.parsing.schema import Reason
 
 EXAMPLE = '"mercado 50 no pix" ou "tênis 300 em 3x no nubank"'
@@ -15,16 +16,19 @@ START_REPLY = (
 HELP_REPLY = (
     f"Oi! Eu sou o Pig Bot. Me conte um gasto, como {EXAMPLE}, confira o que entendi "
     "e toque em Confirmar. Ele aparece no site. Pode mandar vários de uma vez, como "
-    '"mercado 50 e farmácia 30 no pix".'
+    '"mercado 50 e farmácia 30 no pix". Também leio a foto de um comprovante de Pix; '
+    "escreva na legenda o que foi."
 )
 TEXT_REPLY = "Recebi sua mensagem. Ainda não sei registrar gastos, então nada foi salvo."
 UNSUPPORTED_REPLY = "Por enquanto, só entendo mensagens de texto."
-UNSUPPORTED_WITH_VOICE_REPLY = "Por enquanto, só entendo texto e mensagens de voz."
 MAX_VOICE_SECONDS = 60
 VOICE_OFF_REPLY = "Ainda não entendo áudio. Escreva o gasto, por favor."
 VOICE_TOO_LONG_REPLY = f"O áudio é longo demais. Grave até {MAX_VOICE_SECONDS} segundos."
 VOICE_SILENT_REPLY = "Não ouvi nada. Grave de novo ou escreva."
 VOICE_FAILED_REPLY = "Não consegui transcrever o áudio. Escreva o gasto, por favor."
+PDF_REPLY = "Ainda não leio PDF. Envie uma captura de tela do comprovante."
+IMAGE_FILE_REPLY = "Envie a imagem como foto, não como arquivo."
+PHOTO_FAILED_REPLY = "Não consegui baixar a imagem. Envie de novo daqui a pouco."
 UNAVAILABLE_REPLY = (
     "Não consegui interpretar agora, porque o modelo não respondeu. Tente de novo daqui a pouco."
 )
@@ -60,12 +64,36 @@ ERROR_REPLIES = {
     Reason.INVALID: "Não consegui entender. Tente escrever de outro jeito.",
 }
 
+RECEIPT_REPLIES = {
+    ReceiptReason.NOT_PIX: "Não reconheci um comprovante de Pix nesta imagem.",
+    ReceiptReason.RECEIVED: "Só registro Pix enviados. Para dinheiro recebido, use o site.",
+    ReceiptReason.SCHEDULED: ("Este Pix está agendado. Envie o comprovante depois do pagamento."),
+    ReceiptReason.UNREADABLE: (
+        'Não li o valor e a data com segurança. Escreva o gasto, como "mercado 50 no pix".'
+    ),
+    ReceiptReason.CAPTION_TOO_LONG: (
+        f"A legenda é longa demais. Use até {MAX_CAPTION_LENGTH} caracteres."
+    ),
+}
+
+
+def unsupported(*, voice: bool, receipts: bool) -> str:
+    kinds = ["texto"]
+    if voice:
+        kinds.append("mensagens de voz")
+    if receipts:
+        kinds.append("fotos de comprovantes de Pix")
+    if len(kinds) == 1:
+        return UNSUPPORTED_REPLY
+    return f"Por enquanto, só entendo {', '.join(kinds[:-1])} e {kinds[-1]}."
+
 
 def money(value: Decimal) -> str:
     return "R$ " + f"{value:,.2f}".translate(str.maketrans(",.", ".,"))
 
 
 _HEARD_PREFIX = "🎤 Ouvi: "
+_RECEIPT_PREFIX = "🧾 Comprovante"
 
 
 def heard(transcript: str) -> str:
@@ -75,9 +103,16 @@ def heard(transcript: str) -> str:
     return f'{_HEARD_PREFIX}"{transcript}"\n\n'
 
 
-def heard_in(message_text: str | None) -> str:
+def receipt_header(receipt: ParsedReceipt) -> str:
+    """The first lines of the answer to a photo. Who received helps to notice a wrong one."""
+    name = f": para {receipt.recipient}" if receipt.recipient else " de Pix"
+    warning = "\n⚠️ Há mais de um valor na imagem. Confira." if receipt.other_amounts else ""
+    return f"{_RECEIPT_PREFIX}{name}{warning}\n\n"
+
+
+def header_in(message_text: str | None) -> str:
     """Finds those lines in a message, to keep them when its buttons change it."""
-    if not message_text or not message_text.startswith(_HEARD_PREFIX):
+    if not message_text or not message_text.startswith((_HEARD_PREFIX, _RECEIPT_PREFIX)):
         return ""
     return message_text.partition("\n\n")[0] + "\n\n"
 
@@ -141,8 +176,19 @@ def name(preview: Preview) -> str:
 
 
 def item_label(number: int, preview: Preview) -> str:
-    label = f"{number}. {name(preview)}"
+    return _shortened(f"{number}. {name(preview)}")
+
+
+def _shortened(label: str) -> str:
     return label if len(label) <= MAX_LABEL_LENGTH else label[: MAX_LABEL_LENGTH - 1] + "…"
+
+
+def already_registered(error: AlreadyRegistered) -> str:
+    """Also shown as a notice, where Telegram accepts at most 200 characters."""
+    return (
+        f"Este comprovante já foi registrado: {_shortened(error.description)}, "
+        f"{money(error.amount)}, em {error.day:%d/%m/%Y}."
+    )
 
 
 def ask_batch_category(number: int, preview: Preview) -> str:

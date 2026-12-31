@@ -17,7 +17,17 @@ from aiogram.methods import (
     SendChatAction,
     SendMessage,
 )
-from aiogram.types import CallbackQuery, Chat, File, Message, PhotoSize, Update, User, Voice
+from aiogram.types import (
+    CallbackQuery,
+    Chat,
+    Document,
+    File,
+    Message,
+    PhotoSize,
+    Update,
+    User,
+    Voice,
+)
 from pydantic import SecretStr
 from sqlalchemy import Engine, select
 from sqlalchemy.exc import OperationalError
@@ -25,6 +35,7 @@ from sqlalchemy.orm import Session
 
 from app.bot import __main__ as bot_main
 from app.bot.drafts import (
+    AlreadyRegistered,
     CardNotConfigured,
     DraftIncomplete,
     DraftNotFound,
@@ -32,7 +43,13 @@ from app.bot.drafts import (
     Preview,
     draft_id,
 )
-from app.bot.handlers import START_REPLY, TEXT_REPLY, UNSUPPORTED_REPLY, build_dispatcher
+from app.bot.handlers import (
+    START_REPLY,
+    TEXT_REPLY,
+    UNSUPPORTED_REPLY,
+    best_photo,
+    build_dispatcher,
+)
 from app.bot.replies import (
     CANCELLED_REPLY,
     ERROR_REPLIES,
@@ -44,8 +61,9 @@ from app.bot.replies import (
 from app.config import Settings
 from app.domain.enums import EXPENSE_CATEGORIES, PaymentMethod
 from app.parsing.ollama import LLMUnavailable
+from app.parsing.receipt import ParsedReceipt, ReceiptError, ReceiptReader, ReceiptReason
 from app.parsing.schema import ParsedBatch, ParsedExpense, ParsingError, Reason
-from app.persistence.models import Card, Entry, ExpenseDraft
+from app.persistence.models import Card, Entry, ExpenseDraft, Settlement
 from app.voice.transcriber import TranscriptionUnavailable
 
 ALLOWED_ID = 111
@@ -81,6 +99,7 @@ async def deliver(
     interpreter: Any = None,
     drafts: Any = None,
     transcriber: Any = None,
+    receipts: Any = None,
     sent_at: datetime | None = None,
     **content: Any,
 ) -> list[Any]:
@@ -93,7 +112,7 @@ async def deliver(
         **content,
     )
     bot = Bot("123456:test", session=session)
-    await build_dispatcher(allowed, interpreter, drafts, transcriber).feed_update(
+    await build_dispatcher(allowed, interpreter, drafts, transcriber, receipts).feed_update(
         bot, Update(update_id=1, message=message)
     )
     return session.sent
@@ -179,7 +198,9 @@ class FakeDrafts:
             raise self.error
         return self.preview
 
-    def create(self, id: UUID, user_id: int, expense: ParsedExpense) -> Preview:
+    def create(
+        self, id: UUID, user_id: int, expense: ParsedExpense, pix_id: str | None = None
+    ) -> Preview:
         assert (id, user_id) == (DRAFT, ALLOWED_ID)
         return self._do("create")
 
@@ -488,6 +509,214 @@ async def test_voice_and_tap_save_the_entry(engine: Engine, db: Session) -> None
     await tap(buttons(message)["Confirmar"], store)
 
     assert db.scalars(select(Entry)).one().description == "Tênis"
+
+
+PIX_ID = "E1823612020261229143512345678901"
+RECIPIENT = "Padaria Bom Trigo Ltda"
+
+
+def pix_expense(**changes: Any) -> ParsedExpense:
+    values = {
+        "description": "almoço",
+        "category": "Alimentação",
+        "payment_method": "Pix",
+        "amount": Decimal("47.90"),
+        "total_months": None,
+    }
+    return expense(**values | changes)
+
+
+def pix_receipt(
+    recipient: str | None = RECIPIENT, other_amounts: bool = False, **changes: Any
+) -> ParsedReceipt:
+    return ParsedReceipt(pix_expense(**changes), recipient, PIX_ID, other_amounts)
+
+
+class FakeReceipts:
+    def __init__(self, result: ParsedReceipt | Exception) -> None:
+        self.result = result
+        self.calls: list[tuple[bytes, str | None]] = []
+
+    async def read(self, image: bytes, caption: str | None, today: date) -> ParsedReceipt:
+        self.calls.append((image, caption))
+        if isinstance(self.result, Exception):
+            raise self.result
+        return self.result
+
+
+async def show(result: ParsedReceipt | Exception, **options: Any) -> list[Any]:
+    """Sends a photo to the bot, which reads this result in it."""
+    if isinstance(result, ParsedReceipt):
+        found = Preview(DRAFT, result.expense, result.expense.purchase_date)
+        options.setdefault("drafts", FakeDrafts(found))
+    options.setdefault("drafts", FakeDrafts(preview()))
+    options.setdefault("receipts", FakeReceipts(result))
+    options.setdefault("interpreter", FakeInterpreter(expense()))
+    if "document" not in options:
+        options.setdefault("photo", PHOTO)
+    return await deliver(options.pop("user_id", ALLOWED_ID), **options)
+
+
+def downloads(sent: list[Any]) -> list[Any]:
+    return [method for method in sent if isinstance(method, GetFile)]
+
+
+async def test_photo_shows_the_receipt() -> None:
+    receipts = FakeReceipts(pix_receipt())
+    message = answer(await show(pix_receipt(), receipts=receipts, caption="almoço"))
+
+    assert message.text == (
+        "🧾 Comprovante: para Padaria Bom Trigo Ltda\n\n"
+        "almoço\nR$ 47,90\nCategoria: Alimentação\nPagamento: Pix\nData: 29/12/2026"
+    )
+    assert list(buttons(message)) == ["Confirmar", "Editar", "Cancelar"]
+    assert receipts.calls == [(b"audio", "almoço")]
+
+
+async def test_photo_without_caption_asks_the_category() -> None:
+    message = answer(await show(pix_receipt(category=None, description=RECIPIENT)))
+
+    assert message.text.endswith("Qual é a categoria?")
+
+
+async def test_unread_recipient_has_a_shorter_header() -> None:
+    message = answer(await show(pix_receipt(recipient=None)))
+
+    assert message.text.startswith("🧾 Comprovante de Pix\n\nalmoço")
+
+
+async def test_receipt_header_survives_taps() -> None:
+    result = pix_receipt(other_amounts=True)
+    drafts = FakeDrafts(Preview(DRAFT, result.expense, result.expense.purchase_date))
+    message = answer(await show(result, drafts=drafts))
+    header = f"🧾 Comprovante: para {RECIPIENT}\n⚠️ Há mais de um valor na imagem. Confira.\n\n"
+    assert message.text.startswith(header)
+
+    for label in ("Editar", "Confirmar", "Cancelar"):
+        edit = edited(await tap(buttons(message)[label], drafts, text=message.text))
+        assert edit.text.startswith(header)
+        assert edit.text.count("🧾") == edit.text.count("Confira") == 1
+
+
+@pytest.mark.parametrize(
+    ("reason", "text"),
+    [
+        (ReceiptReason.NOT_PIX, "Não reconheci um comprovante de Pix nesta imagem."),
+        (ReceiptReason.RECEIVED, "Só registro Pix enviados. Para dinheiro recebido, use o site."),
+        (
+            ReceiptReason.SCHEDULED,
+            "Este Pix está agendado. Envie o comprovante depois do pagamento.",
+        ),
+        (
+            ReceiptReason.UNREADABLE,
+            'Não li o valor e a data com segurança. Escreva o gasto, como "mercado 50 no pix".',
+        ),
+    ],
+)
+async def test_refused_receipts(reason: ReceiptReason, text: str) -> None:
+    drafts = FakeDrafts(preview())
+
+    assert answer(await show(ReceiptError(reason), drafts=drafts)).text == text
+    assert drafts.calls == []
+
+
+async def test_long_caption_is_not_downloaded() -> None:
+    sent = await show(pix_receipt(), caption="a" * 201)
+
+    assert answer(sent).text == "A legenda é longa demais. Use até 200 caracteres."
+    assert downloads(sent) == []
+
+
+def test_best_photo() -> None:
+    def sizes(*sides: int) -> list[PhotoSize]:
+        return [
+            PhotoSize(file_id=str(side), file_unique_id=str(side), width=side // 2, height=side)
+            for side in sides
+        ]
+
+    assert best_photo(sizes(320, 1280, 2560)).file_id == "1280"
+    assert best_photo(sizes(320, 800)).file_id == "800"
+    assert best_photo(sizes(2560, 1600)).file_id == "1600"
+
+
+@pytest.mark.parametrize(
+    ("mime_type", "text"),
+    [
+        ("application/pdf", "Ainda não leio PDF. Envie uma captura de tela do comprovante."),
+        ("image/png", "Envie a imagem como foto, não como arquivo."),
+        ("text/plain", "Por enquanto, só entendo texto e fotos de comprovantes de Pix."),
+        (None, "Por enquanto, só entendo texto e fotos de comprovantes de Pix."),
+    ],
+)
+async def test_files_are_not_read(mime_type: str | None, text: str) -> None:
+    file = Document(file_id="d", file_unique_id="d", mime_type=mime_type)
+    sent = await show(pix_receipt(), document=file)
+
+    assert answer(sent).text == text
+    assert downloads(sent) == []
+
+
+async def test_photo_failures(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert answer(await show(LLMUnavailable("x"))).text == UNAVAILABLE_REPLY
+
+    broken = FakeDrafts(preview(), OperationalError("x", None, Exception()))
+    assert "o banco não respondeu" in answer(await show(pix_receipt(), drafts=broken)).text
+
+    original = RecordingSession.make_request
+
+    async def fail(self: Any, bot: Bot, method: Any, timeout: int | None = None) -> Any:
+        if isinstance(method, GetFile):
+            raise TelegramBadRequest(method=method, message="x")
+        return await original(self, bot, method, timeout)
+
+    monkeypatch.setattr(RecordingSession, "make_request", fail)
+    assert "Não consegui baixar a imagem" in answer(await show(pix_receipt())).text
+
+
+async def test_registered_receipt() -> None:
+    entry = Entry(
+        description="a" * 200, amount=Decimal("47.90"), start_month=date(2026, 12, 1), day=29
+    )
+    drafts = FakeDrafts(preview(), AlreadyRegistered(entry))
+
+    text = answer(await show(pix_receipt(), drafts=drafts)).text
+    assert text == f"Este comprovante já foi registrado: {'a' * 39}…, R$ 47,90, em 29/12/2026."
+
+    drafts.error = None
+    confirm = buttons(await ask(drafts))["Confirmar"]
+    drafts.error = AlreadyRegistered(entry)
+    [alert] = [m for m in await tap(confirm, drafts) if isinstance(m, AnswerCallbackQuery)]
+    assert (alert.text, alert.show_alert) == (text, True)
+    assert len(text) <= 200  # What Telegram accepts.
+
+
+async def test_unknown_user_photo_is_not_downloaded() -> None:
+    assert await show(pix_receipt(), user_id=UNKNOWN_ID) == []
+
+
+async def test_receipt_is_not_logged(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level("DEBUG")
+    await show(pix_receipt(), caption="almoço secreto")
+
+    for private in (RECIPIENT, "47,90", "47.90", "almoço", PIX_ID):
+        assert private not in caplog.text
+
+
+async def test_photo_and_tap_save_the_entry(engine: Engine, db: Session) -> None:
+    store = DraftStore(engine)
+    message = answer(await show(pix_receipt(), drafts=store))
+    await tap(buttons(message)["Confirmar"], store)
+
+    entry = db.scalars(select(Entry)).one()
+    assert (entry.description, entry.amount, entry.pix_id) == ("almoço", Decimal("47.90"), PIX_ID)
+    assert db.get(Settlement, (entry.id, date(2026, 12, 1))) is not None
+
+
+async def test_help_mentions_receipts() -> None:
+    sent = await deliver(
+        ALLOWED_ID, text="/start", interpreter=FakeInterpreter(expense()), drafts=object()
+    )
+    assert "foto de um comprovante de Pix" in answer(sent).text
 
 
 async def test_unknown_user_cannot_tap() -> None:
@@ -817,3 +1046,33 @@ async def test_run_removes_webhook_before_polling(monkeypatch: pytest.MonkeyPatc
     await bot_main.run(use_token(monkeypatch, "123456:test"))
 
     assert calls == ["delete_webhook", "start_polling"]
+
+
+async def test_run_reads_receipts_with_the_configured_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    given: list[Any] = []
+
+    class FakeDispatcher:
+        async def start_polling(self, bot: Bot) -> None:
+            pass
+
+    def build(*args: Any) -> FakeDispatcher:
+        given.extend(args)
+        return FakeDispatcher()
+
+    async def call(self: Bot, method: Any, request_timeout: int | None = None) -> bool:
+        return True
+
+    monkeypatch.setattr(Bot, "__call__", call)
+    monkeypatch.setattr(bot_main, "build_dispatcher", build)
+    settings = use_token(monkeypatch, "123456:test").model_copy(
+        update={
+            "llm_model": "modelo",
+            "database_url": SecretStr("postgresql+psycopg://x/x"),
+            "whisper_model": None,
+        }
+    )
+    await bot_main.run(settings)
+
+    assert isinstance(given[-1], ReceiptReader)
