@@ -43,6 +43,9 @@ _UNCLEAR_DATE = re.compile(
     r"|(?:n?a|nesta|essa|esta|ultima) (?:segunda|terca|quarta|quinta|sexta)(?! parcela)"
     r"|(?:semana|mes|ano) passad[oa]|dias atras)\b"
 )
+_TODAY_OR_BEFORE = re.compile(r"\b(?:hoje|anteontem|antes de ontem|ontem)\b")
+
+type Span = tuple[int, int]
 
 
 def fold(text: str) -> str:
@@ -64,6 +67,10 @@ def find_amounts(text: str) -> list[Decimal]:
             number = number.replace(".", "").replace(",", ".")
         amounts.append(Decimal(number) * (1000 if match["thousand"] else 1))
     return amounts
+
+
+def amount_spans(text: str) -> list[Span]:
+    return [match.span() for match in _AMOUNT.finditer(text)]
 
 
 def find_installments(text: str) -> set[int]:
@@ -98,6 +105,18 @@ def find_date(text: str, today: date) -> date | None:
     if match := _DAY.search(text):
         return _latest(int(match[1]), None, today)
     return None if _UNCLEAR_DATE.search(text) else today
+
+
+def date_spans(text: str) -> list[Span]:
+    """Where folded text mentions a date, readable or not. Parts of the same date are joined."""
+    patterns = (_TODAY_OR_BEFORE, _SLASH_DATE, _WRITTEN_DATE, _DAY, _UNCLEAR_DATE)
+    spans: list[Span] = []
+    for start, end in sorted(m.span() for pattern in patterns for m in pattern.finditer(text)):
+        if spans and not re.search(r"\w", text[spans[-1][1] : start]):
+            spans[-1] = spans[-1][0], max(spans[-1][1], end)
+        else:
+            spans.append((start, end))
+    return spans
 
 
 def _latest(day: int, month: int | None, today: date) -> date | None:

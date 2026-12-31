@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
@@ -16,6 +17,7 @@ from app.parsing.text import (
 from app.web.schemas import Amount, ShortText
 
 MAX_INSTALLMENTS = 120
+MAX_BATCH = 8
 
 # How each payment method shows up in messages. "Outro" is never inferred.
 PAYMENT_TERMS = {
@@ -58,6 +60,21 @@ class RawExpense(BaseModel):
     person: str | None
 
 
+class RawSnippet(BaseModel):
+    # The piece of the message, copied. It decides which amount, date and payment are whose.
+    text: str
+
+
+class RawItem(RawExpense, RawSnippet):
+    """The snippet comes first in the JSON Schema, so the LLM copies it before the rest."""
+
+    intent: Literal["expense", "other"]
+
+
+class RawBatch(BaseModel):
+    expenses: list[RawItem] = Field(max_length=MAX_BATCH)
+
+
 class ParsedExpense(BaseModel):
     description: (
         Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
@@ -78,6 +95,16 @@ class ParsedExpense(BaseModel):
     @property
     def total(self) -> Decimal:
         return self.amount * (self.total_months or 1)
+
+
+@dataclass(frozen=True)
+class ParsedBatch:
+    """Several expenses from the same message."""
+
+    # Each one with its place in the message, which also counts the failures.
+    items: tuple[tuple[int, ParsedExpense], ...]
+    # The snippets that were not understood.
+    failures: tuple[tuple[str, Reason], ...] = ()
 
 
 def validate(raw: RawExpense, text: str, today: date) -> ParsedExpense:

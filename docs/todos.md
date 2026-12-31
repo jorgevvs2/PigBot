@@ -9,7 +9,7 @@ Nenhuma no momento.
 Registradas em [0002](decisions/0002-llm-hospedagem-dominio-e-site.md):
 
 - [x] Onde o LLM roda: modelo local com Ollama
-- [x] Hospedagem: servidor próprio com Alpine Linux, em Docker
+- [x] Hospedagem: servidor próprio, em Docker (o Alpine Linux foi trocado pela [0006](decisions/0006-placa-de-video.md))
 - [x] Categorias: as da planilha de referência
 - [x] Parcelamento: um lançamento com N parcelas, cada uma contada no seu mês
 - [x] Site: SPA, em React, Vite e TypeScript
@@ -27,6 +27,12 @@ Registradas em [0004](decisions/0004-modelo-do-llm-e-faturas.md):
 Registrada em [0005](decisions/0005-mensagens-de-voz.md):
 
 - [x] Modelo de transcrição de áudio: `large-v3-turbo`
+
+Registrada em [0006](decisions/0006-placa-de-video.md):
+
+- [x] Servidor: este PC, com Windows, Docker Desktop e uma RTX 4060
+- [x] LLM e transcrição de áudio na placa de vídeo
+- [x] Modo de descanso: modelos fora da memória após 5 minutos sem uso
 
 ## Fase 0: Fundação
 
@@ -51,8 +57,9 @@ Registrada em [0005](decisions/0005-mensagens-de-voz.md):
 
 ## Fase 2: Servidor
 
-- [ ] Implantação em Docker no servidor Alpine
-- [ ] Conferir se a memória comporta o LLM e o `large-v3-turbo` juntos; se não, usar o `small`
+- [x] Implantação em Docker no PC com placa de vídeo
+- [x] Conferir se a memória comporta o LLM e o `large-v3-turbo` juntos (cerca de 6 de 8 GB da placa)
+- [ ] Repetir a comparação de voz na placa de vídeo com gravações reais
 - [ ] Backup automático e teste de restauração
 - [ ] HTTPS, se o site for acessado de fora de casa
 - [x] Mínimo de 8 caracteres na senha (`MIN_PASSWORD_LENGTH`)
@@ -86,6 +93,13 @@ Registrada em [0005](decisions/0005-mensagens-de-voz.md):
 - [x] Transcrição local com `faster-whisper`
 - [x] Mensagens de voz no bot
 - [x] Comparação com áudios reais e escolha do modelo
+
+## Fase 7: Vários gastos em uma mensagem
+
+- [x] Separação pelo LLM, conferida pela aplicação
+- [x] Lista única, com confirmação, edição e remoção
+- [x] Comparação com o modelo real, sem placa de vídeo
+- [ ] Teste no Telegram, por texto e por voz
 
 ## Depois
 

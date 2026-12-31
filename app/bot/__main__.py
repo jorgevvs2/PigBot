@@ -32,12 +32,21 @@ async def run(settings: Settings) -> None:
         drafts = DraftStore(
             create_engine(settings.database_url.get_secret_value(), pool_pre_ping=True)
         )
-        interpreter = Interpreter(OllamaClient(settings.llm_base_url, settings.llm_model))
+        interpreter = Interpreter(
+            OllamaClient(
+                settings.llm_base_url, settings.llm_model, idle_minutes=settings.idle_minutes
+            )
+        )
     else:
         logger.warning("LLM_MODEL está vazio: o bot responde, mas não interpreta gastos.")
     transcriber = None
     if interpreter and settings.whisper_model:
-        transcriber = Transcriber(settings.whisper_model, settings.whisper_model_dir)
+        transcriber = Transcriber(
+            settings.whisper_model,
+            settings.whisper_model_dir,
+            device=settings.whisper_device,
+            idle_seconds=settings.idle_minutes * 60,
+        )
     async with Bot(settings.telegram_bot_token.get_secret_value()) as bot:
         # Telegram refuses polling while a webhook is registered.
         await bot.delete_webhook(drop_pending_updates=False)

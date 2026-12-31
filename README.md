@@ -34,6 +34,16 @@ As migrações do banco rodam sozinhas quando o contêiner inicia.
 
 Antes de publicar, troque as senhas fracas: qualquer pessoa na internet poderá abrir a tela de login. Para tirar o site do ar, rode `docker compose stop cloudflared`.
 
+### Placa de vídeo
+
+O LLM e a transcrição de voz rodam em uma placa NVIDIA ([0006](docs/decisions/0006-placa-de-video.md)). No Windows, basta ter o driver da NVIDIA e o Docker Desktop com WSL 2. Sem a placa, os serviços `bot` e `ollama` não iniciam: remova o bloco `deploy` dos dois no `docker-compose.yml` e defina `WHISPER_DEVICE=cpu`.
+
+Para conferir, envie uma mensagem ao bot e rode `docker compose exec ollama ollama ps`. A coluna `PROCESSOR` deve mostrar `100% GPU`. Se outro programa, como um jogo, ocupar a memória da placa, o LLM pode ficar mais lento e a transcrição pode falhar.
+
+### Modo de descanso
+
+Depois de 5 minutos sem uso, o LLM e o modelo de voz saem da memória da placa. A próxima mensagem os carrega de novo e demora alguns segundos a mais. O bot, o site e o banco continuam no ar. Para mudar o tempo, defina `IDLE_MINUTES` no `.env` e rode `docker compose up -d`.
+
 ### Bot do Telegram
 
 1. Crie o bot com o [@BotFather](https://t.me/BotFather) e preencha `TELEGRAM_BOT_TOKEN` no `.env`.
@@ -47,6 +57,12 @@ Antes de publicar, troque as senhas fracas: qualquer pessoa na internet poderá 
 1. No site, em **Cartões**, cadastre o fechamento e o vencimento de cada cartão. Só é preciso fazer isso uma vez.
 2. Envie uma mensagem, como "mercado 50 no pix" ou "tênis 300 em 3x no nubank ontem".
 3. Confira o que o bot entendeu e toque em **Confirmar**. Se faltar a categoria ou o pagamento, ele pergunta antes.
+
+Também dá para mandar até 8 gastos de uma vez, como "gasolina 120, pedágio 14 e lanche 30 no débito". O bot mostra uma lista e salva todos com um toque.
+
+- **Pagamento e data citados uma vez** valem para todos se estiverem no começo ou no fim da mensagem. No meio, valem só para aquele gasto.
+- **Editar** também remove um gasto da lista.
+- O que não foi entendido vem em um aviso separado. Se o bot não conseguir separar os valores com segurança, ele recusa a mensagem toda.
 
 - **Editar** troca a categoria ou o pagamento. Para corrigir valor, data ou descrição, cancele e envie de novo.
 - **Cartão:** a compra conta no mês em que a fatura vence. Compra no dia do fechamento vai para a fatura seguinte.
@@ -65,7 +81,7 @@ O bot usa um modelo local do [Ollama](https://ollama.com). As mensagens não sae
 
 O LLM só identifica o tipo de mensagem, a descrição, a categoria, o valor e a pessoa. Datas, parcelas e contas são lidas e calculadas pela aplicação, que recusa um valor que não esteja na mensagem.
 
-Para comparar modelos no servidor, baixe cada um e rode:
+Para comparar modelos, baixe cada um e rode (com `--cpu`, sem a placa de vídeo):
 
 ```sh
 docker compose exec bot python -m app.parsing.benchmark --model qwen3.5:4b

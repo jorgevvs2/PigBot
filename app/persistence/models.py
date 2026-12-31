@@ -153,6 +153,9 @@ class ExpenseDraft(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(BigInteger)
     data: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # Shared by the expenses of one message. None when the message had only one.
+    batch_id: Mapped[UUID | None] = mapped_column(index=True)
+    position: Mapped[int] = mapped_column(default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

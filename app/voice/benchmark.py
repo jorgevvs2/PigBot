@@ -46,9 +46,9 @@ def peak_memory_mb() -> int | None:
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
 
 
-def run(model: str, directory: str | None, folder: Path) -> int:
+def run(model: str, directory: str | None, folder: Path, device: str) -> int:
     cases = json.loads((folder / "cases.json").read_text(encoding="utf-8"))
-    transcriber = Transcriber(model, directory)
+    transcriber = Transcriber(model, directory, device=device)
     start = time.perf_counter()
     transcriber.load()
     print(f"{model}: carregado em {time.perf_counter() - start:.1f} s, com download se preciso")
@@ -77,9 +77,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(prog="python -m app.voice.benchmark")
     parser.add_argument("--model", required=True)
     parser.add_argument("--cases", type=Path, required=True)
+    parser.add_argument("--cpu", action="store_true", help="não usa a placa de vídeo")
     args = parser.parse_args()
+    settings = Settings()
+    device = "cpu" if args.cpu else settings.whisper_device
     try:
-        return run(args.model, Settings().whisper_model_dir, args.cases)
+        return run(args.model, settings.whisper_model_dir, args.cases, device)
     except (TranscriptionUnavailable, OSError) as error:
         print(f"Não foi possível comparar: {error}.", file=sys.stderr)
         return 1
