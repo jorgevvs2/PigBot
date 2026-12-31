@@ -5,16 +5,18 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
-from typing import Literal
 
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
-from app.domain.enums import EXPENSE_CATEGORIES, PaymentMethod
+from app.domain.enums import PaymentMethod
+from app.parsing.ollama import IncompleteAnswer, OllamaClient
+from app.parsing.receipt_prompt import RawReceipt
 from app.parsing.schema import ParsedExpense
 from app.parsing.text import MONTHS, find_amounts, fold, mentions
 
 MAX_CAPTION_LENGTH = 200
 MAX_NAME_LENGTH = 200
+ATTEMPTS = 2
 
 _AMOUNT = r"\d{1,3}(?:\.\d{3})+|\d+"
 # With cents or with R$, so that pieces of documents and of the transaction's id do not count.
@@ -56,16 +58,6 @@ class ReceiptError(Exception):
     def __init__(self, reason: ReceiptReason) -> None:
         super().__init__(reason.value)
         self.reason = reason
-
-
-class RawReceipt(BaseModel):
-    """What the LLM answers. No defaults, so that the JSON Schema requires every field."""
-
-    amount: str | None
-    # YYYY-MM-DD. A string, because what cannot be read is refused by us, not retried.
-    date: str | None
-    recipient: str | None
-    category: Literal[tuple(c.value for c in EXPENSE_CATEGORIES)] | None  # type: ignore[valid-type]
 
 
 @dataclass(frozen=True)
@@ -172,3 +164,31 @@ def _recipient(raw: RawReceipt, transcript: str) -> str | None:
 
 def _one_line(text: str) -> str:
     return " ".join(text.split())
+
+
+class ReceiptReader:
+    def __init__(self, client: OllamaClient) -> None:
+        self._client = client
+
+    async def read(self, image: bytes, caption: str | None, today: date) -> ParsedReceipt:
+        """Raises ReceiptError, or LLMUnavailable when the model cannot be reached."""
+        check_caption(caption)
+        try:
+            transcript = await self._client.transcribe_receipt(image)
+        except IncompleteAnswer:
+            raise ReceiptError(ReceiptReason.UNREADABLE) from None
+        # Before the second question, which would invent a receipt for an empty image.
+        check_kind(transcript)
+        for _ in range(ATTEMPTS):
+            answer = await self._client.extract_receipt(image, caption)
+            try:
+                raw = RawReceipt.model_validate_json(answer)
+            except ValidationError:
+                continue
+            return validate_receipt(raw, transcript, caption, today)
+        raise ReceiptError(ReceiptReason.UNREADABLE)
+
+
+def check_caption(caption: str | None) -> None:
+    if len(caption or "") > MAX_CAPTION_LENGTH:
+        raise ReceiptError(ReceiptReason.CAPTION_TOO_LONG)

@@ -14,6 +14,7 @@ from app.main import app
 from app.persistence.database import get_db
 from app.persistence.models import Base, Goal, User
 from app.web.auth import hash_password
+from tests.ollama_server import serve  # noqa: F401
 
 PASSWORD = "senha-de-teste"
 

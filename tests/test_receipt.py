@@ -1,14 +1,19 @@
+import base64
 from datetime import date
 from decimal import Decimal
 from typing import Any
 
 import pytest
+from aiohttp import web
 
 from app.domain.enums import Category, PaymentMethod
+from app.parsing.ollama import LLMUnavailable, OllamaClient
 from app.parsing.receipt import (
+    MAX_CAPTION_LENGTH,
     ParsedReceipt,
     RawReceipt,
     ReceiptError,
+    ReceiptReader,
     ReceiptReason,
     check_kind,
     find_full_dates,
@@ -16,6 +21,7 @@ from app.parsing.receipt import (
     find_pix_id,
     validate_receipt,
 )
+from tests.ollama_server import replies
 
 TODAY = date(2026, 12, 31)
 PIX_ID = "E1823612020261230143512345678901"
@@ -223,3 +229,88 @@ def test_missing_pix_id() -> None:
 
 def test_validation_checks_the_kind() -> None:
     assert refusal("Pix recebido\n" + TRANSCRIPT) is ReceiptReason.RECEIVED
+
+
+async def read(url: str, caption: str | None = "almoço") -> ParsedReceipt:
+    return await ReceiptReader(OllamaClient(url, "modelo")).read(b"foto", caption, TODAY)
+
+
+async def refused(url: str, **options: Any) -> ReceiptReason:
+    with pytest.raises(ReceiptError) as error:
+        await read(url, **options)
+    return error.value.reason
+
+
+async def test_reads_the_image_twice(serve: Any) -> None:
+    handler, requests = replies(TRANSCRIPT, receipt().model_dump_json())
+
+    parsed = await read(await serve(handler))
+
+    assert parsed.expense.amount == Decimal("47.90")
+    transcribe, extract = requests
+    image = base64.b64encode(b"foto").decode()
+    assert transcribe["messages"][-1]["images"] == [image]
+    assert extract["messages"][-1]["images"] == [image]
+    assert "format" not in transcribe
+    assert extract["format"] == RawReceipt.model_json_schema()
+    assert "almoço" not in str(transcribe["messages"])
+    assert "almoço" in extract["messages"][-1]["content"]
+    # Otherwise the second reading would only repeat the first.
+    assert "47,90" not in str(extract["messages"])
+
+
+async def test_without_caption_the_question_has_none(serve: Any) -> None:
+    handler, requests = replies(TRANSCRIPT, receipt().model_dump_json())
+    await read(await serve(handler), caption=None)
+
+    assert "Legenda escrita" not in requests[1]["messages"][-1]["content"]
+
+
+async def test_blank_image_stops_after_the_transcript(serve: Any) -> None:
+    handler, requests = replies("VAZIO")
+
+    assert await refused(await serve(handler)) is ReceiptReason.NOT_PIX
+    assert len(requests) == 1
+
+
+async def test_invented_receipt_is_refused(serve: Any) -> None:
+    handler, _ = replies(TRANSCRIPT, receipt(amount="R$ 100,00").model_dump_json())
+
+    assert await refused(await serve(handler)) is ReceiptReason.UNREADABLE
+
+
+async def test_retries_an_invalid_extraction_once(serve: Any) -> None:
+    handler, requests = replies(TRANSCRIPT, "{", receipt().model_dump_json())
+
+    assert (await read(await serve(handler))).expense.amount == Decimal("47.90")
+    assert len(requests) == 3
+
+
+async def test_two_invalid_extractions(serve: Any) -> None:
+    handler, requests = replies(TRANSCRIPT, "{")
+
+    assert await refused(await serve(handler)) is ReceiptReason.UNREADABLE
+    assert len(requests) == 3
+
+
+async def test_cut_transcript_is_unreadable(serve: Any) -> None:
+    handler, requests = replies(TRANSCRIPT, done_reason="length")
+
+    assert await refused(await serve(handler)) is ReceiptReason.UNREADABLE
+    assert len(requests) == 1
+
+
+async def test_long_caption_does_not_reach_the_model(serve: Any) -> None:
+    handler, requests = replies("")
+
+    caption = "a" * (MAX_CAPTION_LENGTH + 1)
+    assert await refused(await serve(handler), caption=caption) is ReceiptReason.CAPTION_TOO_LONG
+    assert requests == []
+
+
+async def test_model_without_vision_is_unavailable(serve: Any) -> None:
+    async def handler(request: web.Request) -> web.Response:
+        return web.json_response({"error": "x"}, status=400)
+
+    with pytest.raises(LLMUnavailable):
+        await read(await serve(handler))
