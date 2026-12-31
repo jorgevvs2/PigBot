@@ -9,6 +9,7 @@ from sqlalchemy import Engine, func, select, update
 from sqlalchemy.orm import Session
 
 from app.bot.drafts import (
+    AlreadyRegistered,
     CardNotConfigured,
     DraftIncomplete,
     DraftNotFound,
@@ -19,11 +20,14 @@ from app.bot.drafts import (
 )
 from app.domain.enums import Category, EntryKind, PaymentMethod
 from app.parsing.schema import ParsedExpense
+from app.persistence import repository
 from app.persistence.models import Card, Entry, ExpenseDraft, Reimbursement, Settlement
 
 USER = 9_000_000_111
 DRAFT = draft_id(1, USER, 1)
 BOUGHT = date(2026, 12, 29)
+PIX_ID = "E1823612020261229143512345678901"
+OTHER_DRAFT = draft_id(2, USER, 2)
 
 
 def expense(**changes: Any) -> ParsedExpense:
@@ -172,6 +176,103 @@ def test_redelivered_message_keeps_the_edit(store: DraftStore, db: Session) -> N
 
     assert store.create(DRAFT, USER, expense()).expense.category is Category.GIFTS
     assert count(db, ExpenseDraft) == 1
+
+
+def test_confirm_keeps_the_pix_id(store: DraftStore, db: Session) -> None:
+    store.create(DRAFT, USER, expense(), PIX_ID)
+    store.confirm(DRAFT, USER)
+
+    assert db.scalars(select(Entry.pix_id)).all() == [PIX_ID]
+
+
+def test_saved_receipt_is_refused(store: DraftStore, db: Session) -> None:
+    store.create(DRAFT, USER, expense(), PIX_ID)
+    store.confirm(DRAFT, USER)
+
+    # The other person of the shared account may be the one who sends it again.
+    with pytest.raises(AlreadyRegistered) as error:
+        store.create(OTHER_DRAFT, USER + 1, expense(description="Feira"), PIX_ID)
+
+    saved = error.value
+    assert (saved.description, saved.amount, saved.day) == ("Mercado", Decimal("50"), BOUGHT)
+    assert (count(db, Entry), count(db, ExpenseDraft)) == (1, 0)
+
+
+def test_two_drafts_of_one_receipt(store: DraftStore, db: Session) -> None:
+    store.create(DRAFT, USER, expense(), PIX_ID)
+    store.create(OTHER_DRAFT, USER, expense(), PIX_ID)
+    store.confirm(DRAFT, USER)
+
+    with pytest.raises(AlreadyRegistered):
+        store.confirm(OTHER_DRAFT, USER)
+    assert (count(db, Entry), count(db, ExpenseDraft)) == (1, 1)
+
+
+def test_simultaneous_receipts_save_one(store: DraftStore, db: Session) -> None:
+    ids = [draft_id(n, USER, n) for n in range(1, 5)]
+    for id in ids:
+        store.create(id, USER, expense(), PIX_ID)
+
+    def confirm(id: UUID) -> bool:
+        try:
+            store.confirm(id, USER)
+        except AlreadyRegistered:
+            return False
+        return True
+
+    with ThreadPoolExecutor(4) as pool:
+        assert sorted(pool.map(confirm, ids)) == [False, False, False, True]
+    assert count(db, Entry) == 1
+
+
+def test_race_lost_in_the_database_is_already_registered(
+    store: DraftStore, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The other confirmation commits after this one looked for the receipt."""
+    store.create(DRAFT, USER, expense(), PIX_ID)
+    store.create(OTHER_DRAFT, USER, expense(), PIX_ID)
+    create_entry = repository.create_entry
+
+    def late(*args: Any, **options: Any) -> bool:
+        monkeypatch.setattr(repository, "create_entry", create_entry)
+        store.confirm(OTHER_DRAFT, USER)
+        return create_entry(*args, **options)
+
+    monkeypatch.setattr(repository, "create_entry", late)
+    with pytest.raises(AlreadyRegistered):
+        store.confirm(DRAFT, USER)
+    assert (count(db, Entry), count(db, ExpenseDraft)) == (1, 1)
+
+
+def test_receipts_without_id_do_not_conflict(store: DraftStore, db: Session) -> None:
+    for id in (DRAFT, OTHER_DRAFT):
+        store.create(id, USER, expense())
+        store.confirm(id, USER)
+
+    assert count(db, Entry) == 2
+
+
+def test_deleted_entry_frees_the_receipt(store: DraftStore, db: Session) -> None:
+    store.create(DRAFT, USER, expense(), PIX_ID)
+    store.confirm(DRAFT, USER)
+    db.delete(db.scalars(select(Entry)).one())
+    db.commit()
+
+    store.create(OTHER_DRAFT, USER, expense(), PIX_ID)
+    store.confirm(OTHER_DRAFT, USER)
+    assert count(db, Entry) == 1
+
+
+def test_redelivered_receipt(store: DraftStore, db: Session) -> None:
+    store.create(DRAFT, USER, expense(), PIX_ID)
+    store.set_category(DRAFT, USER, Category.GIFTS)
+    again = store.create(DRAFT, USER, expense(), PIX_ID)
+    assert again.expense.category is Category.GIFTS
+
+    store.confirm(DRAFT, USER)
+    with pytest.raises(AlreadyRegistered):
+        store.create(DRAFT, USER, expense(), PIX_ID)
+    assert (count(db, Entry), count(db, ExpenseDraft)) == (1, 0)
 
 
 def test_card_without_dates_keeps_the_draft(store: DraftStore, db: Session) -> None:

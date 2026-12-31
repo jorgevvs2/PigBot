@@ -34,6 +34,10 @@ Registrada em [0006](decisions/0006-placa-de-video.md):
 - [x] LLM e transcrição de áudio na placa de vídeo
 - [x] Modo de descanso: modelos fora da memória após 5 minutos sem uso
 
+Registrada em [0007](decisions/0007-comprovantes-de-pix.md):
+
+- [x] Comprovantes de Pix: lidos pelo mesmo modelo, em duas leituras
+
 ## Fase 0: Fundação
 
 - [x] Estrutura do repositório e documentação inicial
@@ -100,6 +104,16 @@ Registrada em [0006](decisions/0006-placa-de-video.md):
 - [x] Lista única, com confirmação, edição e remoção
 - [x] Comparação com o modelo real, sem placa de vídeo
 - [ ] Teste no Telegram, por texto e por voz
+
+## Fase 8: Comprovantes de Pix
+
+- [x] Leitura da foto em duas etapas, conferida pela aplicação
+- [x] Bloqueio de comprovante repetido pelo ID da transação
+- [x] Fotos no bot
+- [x] Medição com 8 comprovantes reais
+- [ ] Conferir os valores lidos com os comprovantes
+- [ ] Testar um Pix recebido e um agendado reais
+- [ ] Teste no Telegram, com a transcrição de voz carregada
 
 ## Depois
 

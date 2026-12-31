@@ -9,6 +9,7 @@ from uuid import UUID, uuid5
 
 from sqlalchemy import Engine, delete, select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.domain.cards import CARD_METHODS, invoice_month
@@ -16,7 +17,7 @@ from app.domain.enums import EXPENSE_CATEGORIES, Category, PaymentMethod
 from app.domain.months import due_date, first_day
 from app.parsing.schema import ParsedExpense
 from app.persistence import repository
-from app.persistence.models import Card, ExpenseDraft
+from app.persistence.models import Card, Entry, ExpenseDraft
 from app.web.schemas import EntryCreate
 
 DRAFT_NAMESPACE = UUID("6d0c3f52-5f0e-4c1b-9d57-0b1f6a6f2f11")
@@ -35,6 +36,16 @@ class DraftIncomplete(Exception):
 
 class CardNotConfigured(Exception):
     pass
+
+
+class AlreadyRegistered(Exception):
+    """The Pix of this receipt is already an entry, which may have been edited since."""
+
+    def __init__(self, entry: Entry) -> None:
+        super().__init__("Pix already registered.")  # Nothing personal, in case it is logged.
+        self.description = entry.description
+        self.amount = entry.amount
+        self.day = due_date(entry.start_month, entry.day)
 
 
 @dataclass(frozen=True)
@@ -65,13 +76,16 @@ class DraftStore:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
 
-    def create(self, id: UUID, user_id: int, expense: ParsedExpense) -> Preview:
+    def create(
+        self, id: UUID, user_id: int, expense: ParsedExpense, pix_id: str | None = None
+    ) -> Preview:
         """Keeps the existing draft when Telegram delivers the same message again."""
         with Session(self._engine) as db, db.begin():
             _delete_old(db)
+            _refuse_registered(db, pix_id)
             db.execute(
                 insert(ExpenseDraft)
-                .values(id=id, user_id=user_id, data=expense.model_dump(mode="json"))
+                .values(id=id, user_id=user_id, data=expense.model_dump(mode="json"), pix_id=pix_id)
                 .on_conflict_do_nothing()
             )
         return self.get(id, user_id)
@@ -90,8 +104,16 @@ class DraftStore:
 
     def confirm(self, id: UUID, user_id: int) -> Preview:
         """Creates the entry and deletes the draft, in the same transaction."""
-        with self._locked(id, user_id) as (db, draft):
-            return _save(db, draft)
+        pix_id = None
+        try:
+            with self._locked(id, user_id) as (db, draft):
+                pix_id = draft.pix_id
+                return _save(db, draft)
+        except IntegrityError:
+            # Someone confirmed the same receipt at the same time, and was faster.
+            with Session(self._engine) as db:
+                _refuse_registered(db, pix_id)
+            raise
 
     def cancel(self, id: UUID, user_id: int) -> None:
         with self._locked(id, user_id) as (db, draft):
@@ -182,6 +204,14 @@ def _delete_old(db: Session) -> None:
     db.execute(delete(ExpenseDraft).where(ExpenseDraft.created_at < datetime.now(UTC) - MAX_AGE))
 
 
+def _refuse_registered(db: Session, pix_id: str | None) -> None:
+    if pix_id is None:
+        return
+    entry = db.scalars(select(Entry).filter_by(pix_id=pix_id)).one_or_none()
+    if entry is not None:
+        raise AlreadyRegistered(entry)
+
+
 def _update(draft: ExpenseDraft, expense: ParsedExpense, **changes: Any) -> None:
     draft.data = expense.model_copy(update=changes).model_dump(mode="json")
 
@@ -193,6 +223,7 @@ def _save(db: Session, draft: ExpenseDraft) -> Preview:
         raise DraftIncomplete
     if preview.counts_on is None:
         raise CardNotConfigured
+    _refuse_registered(db, draft.pix_id)
     entry = EntryCreate(
         id=draft.id,
         kind=expense.kind,
@@ -208,7 +239,7 @@ def _save(db: Session, draft: ExpenseDraft) -> Preview:
     )
     repository.create_entry(
         db,
-        entry.model_dump(exclude={"settled", "reimbursed"}),
+        entry.model_dump(exclude={"settled", "reimbursed"}) | {"pix_id": draft.pix_id},
         settled=entry.settled,
         reimbursed=False,
     )

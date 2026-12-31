@@ -3,10 +3,12 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.cli import set_user
 from app.main import app
+from app.persistence.models import Entry
 
 
 def payload(**changes: Any) -> dict[str, Any]:
@@ -113,6 +115,20 @@ def test_shortening_an_entry_forgets_later_settlements(client: TestClient) -> No
 
     assert response.json()["last_month"] == "2027-02"
     assert response.json()["settled_count"] == 1
+
+
+def test_editing_keeps_the_pix_id(client: TestClient, db: Session) -> None:
+    data = payload()
+    client.post("/api/entries", json=data)
+    pix_id = "E1823612020261230143512345678901"
+    db.execute(update(Entry).values(pix_id=pix_id))
+    db.commit()
+
+    response = client.put(f"/api/entries/{data['id']}", json=data | {"description": "Feira"})
+
+    assert response.json()["description"] == "Feira"
+    assert "pix_id" not in response.json()
+    assert db.scalars(select(Entry.pix_id)).one() == pix_id
 
 
 def test_deleting_an_entry(client: TestClient) -> None:

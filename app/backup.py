@@ -84,6 +84,8 @@ class Record(BaseModel):
     source: str | None = Field(default=None, max_length=200)
     # Only in our files: the due day, when the first month is too short to show it.
     day: int | None = Field(default=None, ge=1, le=31)
+    # Only in our files: the Pix transaction, which keeps its receipt from being saved twice.
+    pixId: str | None = Field(default=None, pattern=r"^E[0-9]{20}[A-Za-z0-9]{11}$")
 
 
 class GoalRecord(BaseModel):
@@ -276,6 +278,8 @@ def _record(
         record["source"] = entry.source
     if start.day != entry.day:
         record["day"] = entry.day
+    if entry.pix_id:
+        record["pixId"] = entry.pix_id
     return record
 
 
@@ -373,12 +377,26 @@ def _translate_record(record: Record, translation: _Translation) -> Entry:
         id=entry_id,
         external_id=None if record.id == str(entry_id) else record.id,
         source=(record.source or "").strip() or None,
+        pix_id=record.pixId,
         **data.model_dump(),
     )
 
 
 def _signature(entry: Entry) -> tuple[Any, ...]:
     return entry.kind, entry.description.casefold(), entry.amount, entry.start_month
+
+
+def _settle_pix_ids(
+    entries: dict[UUID, Entry], current: dict[UUID, Entry], translation: _Translation
+) -> None:
+    """When merging: an old file does not erase an id, and an id stays with its first entry."""
+    owners = {entry.pix_id: id_ for id_, entry in current.items() if entry.pix_id}
+    for id_, entry in entries.items():
+        if entry.pix_id is None:
+            entry.pix_id = current[id_].pix_id if id_ in current else None
+        elif owners.get(entry.pix_id, id_) != id_:
+            translation.warn(f"O Pix de “{entry.description}” já está em outro lançamento.")
+            entry.pix_id = current[id_].pix_id if id_ in current else None
 
 
 def import_backup(
@@ -395,11 +413,15 @@ def import_backup(
         for category in db.scalars(select(Goal.category)):
             translation.goals.setdefault(_goal_in_file(category), category)
     entries: dict[UUID, Entry] = {}
+    pix_ids: set[str | None] = set()
     confirmations: list[Settlement | Reimbursement] = []
     for record in file.records:
         entry = _translate_record(record, translation)
         if entry.id in entries:
             raise BackupError(f"O arquivo tem lançamentos repetidos: “{record.title}”.")
+        if entry.pix_id and entry.pix_id in pix_ids:
+            raise BackupError(f"O arquivo repete o Pix de “{record.title}”.")
+        pix_ids.add(entry.pix_id)
         entries[entry.id] = entry
         for table, months in (
             (Settlement, record.paid),
@@ -422,6 +444,8 @@ def import_backup(
         db.execute(select(func.pg_advisory_xact_lock(IMPORT_LOCK)))
     current = {entry.id: entry for entry in repository.load_entries(db)}
     untouched = {_signature(entry) for id_, entry in current.items() if id_ not in entries}
+    if not replace:
+        _settle_pix_ids(entries, current, translation)
     result = ImportResult(
         name=(file.source and file.source.name) or "Backup financeiro",
         entries=len(entries),

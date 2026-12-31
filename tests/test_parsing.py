@@ -1,6 +1,5 @@
 import asyncio
 import json
-from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -14,6 +13,7 @@ from app.parsing.interpreter import MAX_TEXT_LENGTH, Interpreter
 from app.parsing.ollama import MAX_SPLIT_TOKENS, LLMUnavailable, OllamaClient
 from app.parsing.schema import ParsedExpense, ParsingError, RawBatch, RawExpense, Reason, validate
 from app.parsing.text import find_amounts, find_date, find_installments, installment_value
+from tests.ollama_server import replies
 
 TODAY = date(2026, 12, 30)
 
@@ -210,39 +210,6 @@ def test_payment_is_read_from_the_message(
 
 def test_missing_category() -> None:
     assert parse(category=None).category is None
-
-
-Handler = Callable[[web.Request], Awaitable[web.StreamResponse]]
-
-
-@pytest.fixture
-async def serve() -> AsyncIterator[Callable[[Handler], Awaitable[str]]]:
-    runners: list[web.AppRunner] = []
-
-    async def start(handler: Handler) -> str:
-        app = web.Application()
-        app.router.add_post("/api/chat", handler)
-        runner = web.AppRunner(app, shutdown_timeout=0)
-        runners.append(runner)
-        await runner.setup()
-        site = web.TCPSite(runner, "127.0.0.1", 0)
-        await site.start()
-        return f"http://127.0.0.1:{runner.addresses[0][1]}"
-
-    yield start
-    for runner in runners:
-        await runner.cleanup()
-
-
-def replies(*contents: str) -> tuple[Handler, list[dict[str, Any]]]:
-    requests: list[dict[str, Any]] = []
-
-    async def handler(request: web.Request) -> web.Response:
-        requests.append(await request.json())
-        content = contents[min(len(requests), len(contents)) - 1]
-        return web.json_response({"message": {"role": "assistant", "content": content}})
-
-    return handler, requests
 
 
 async def test_interprets_with_the_schema(serve: Any) -> None:

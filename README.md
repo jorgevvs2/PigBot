@@ -110,6 +110,26 @@ Para comparar modelos com áudios seus, crie a pasta `voice-cases.local`, que es
 docker compose run --rm --no-deps -v ./voice-cases.local:/cases:ro bot python -m app.voice.benchmark --model small --cases /cases
 ```
 
+### Comprovantes de Pix
+
+Com o LLM ligado, o bot também lê a foto de um comprovante de Pix enviado. Não precisa de outra configuração, mas o modelo tem de aceitar imagens, como o `qwen3.5:4b`. A imagem não é salva.
+
+- Escreva na legenda o que foi, como "almoço". Sem legenda, o bot pergunta a categoria.
+- Envie como foto, não como arquivo. PDF, Pix recebido e Pix agendado são recusados.
+- O mesmo comprovante não é salvo duas vezes. Se você apagar o gasto no site, pode enviá-lo de novo.
+
+Confira o valor e quem recebeu antes de confirmar ([0007](docs/decisions/0007-comprovantes-de-pix.md)).
+
+Para medir a leitura com comprovantes seus, crie uma pasta fora do repositório com as imagens e um `expected.json`:
+
+```json
+[{"file": "a.jpg", "caption": "almoço", "amount": "47.90", "date": "2026-12-30"}, {"file": "b.jpg", "error": "received"}]
+```
+
+```sh
+docker compose run --rm --no-deps -v D:/comprovantes:/receipts:ro bot python -m app.parsing.receipt_benchmark --model qwen3.5:4b --folder /receipts
+```
+
 ### Importar a planilha
 
 A importação só funciona com o banco vazio. Ela compara os totais de cada mês com os da planilha e não grava nada se algum for diferente.
@@ -190,7 +210,7 @@ Os testes da API precisam do banco no ar. Eles usam um banco separado, com o suf
 | `app/cli.py` | Comandos de usuário e importação |
 | `app/bot/` | Bot do Telegram |
 | `app/voice/` | Transcrição das mensagens de voz |
-| `app/parsing/` | Interpretação de gastos com o LLM |
+| `app/parsing/` | Interpretação de gastos e comprovantes com o LLM |
 | `frontend/` | SPA em React, Vite e TypeScript |
 | `migrations/` | Migrações do Alembic |
 
