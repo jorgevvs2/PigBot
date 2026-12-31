@@ -18,11 +18,14 @@ MAX_CAPTION_LENGTH = 200
 MAX_NAME_LENGTH = 200
 ATTEMPTS = 2
 
+_DIGIT = "[0-9⁰¹²³⁴-⁹]"
 _AMOUNT = r"\d{1,3}(?:\.\d{3})+|\d+"
 # With cents or with R$, so that pieces of documents and of the transaction's id do not count.
 _MONEY = re.compile(
     rf"(?<![\d.,/-])(?P<cents>(?:{_AMOUNT}),\d{{2}})(?![\d,/-])"
-    rf"|R\$\s*(?P<whole>{_AMOUNT})(?![\d.,]*\d)"
+    # Not when cents may follow: raised, apart, or alone in the next line.
+    rf"|R\$\s*(?P<whole>{_AMOUNT})"
+    rf"(?![^\S\n]*[.,]?[^\S\n]*{_DIGIT})(?!\s*[.,]?\s*{_DIGIT}{{2}}(?![\d/:.-]))"
 )
 
 # These run on folded text: lowercase, without accents.
@@ -38,12 +41,17 @@ _ISO_DATE = re.compile(r"(?<![\d-])(\d{4})-(\d{2})-(\d{2})(?![\d-])")
 _PIX_ID = re.compile(
     r"(?<![A-Za-z0-9])E\s*(?:\d\s*){20}(?:[A-Za-z0-9]\s*){10}[A-Za-z0-9](?![A-Za-z0-9])"
 )
-# "Recebido por" names who got a Pix that was sent.
-_RECEIVED = re.compile(r"\b(?:pix recebido|transferencia recebida)\b(?! por\b)|\bvoce recebeu\b")
-_SCHEDULED = re.compile(
-    r"\b(?:pix agendado|transferencia agendada|agendamento de pix|agendamento realizado"
-    r"|agendado para)\b"
+# These run on words only, without line breaks and punctuation. When in doubt, they refuse: the
+# person can still write the expense. "Recebido por" names who got a Pix that was sent.
+_RECEIVED = re.compile(
+    r"\b(?:pix|transferencia|pagamento)(?: (?:via|de|por))?(?: pix)? recebid[oa]\b"
+    r"(?! (?:por|pel[oa])\b)"
+    r"|\brecebid[oa] (?:via|de)\b"
+    r"|\brecebimento (?:(?:de|do|via) )?(?:pix|transferencia|pagamento)\b"
+    r"|\bcomprovante de recebimento\b"
+    r"|\bvoce recebeu\b|\bte (?:enviou|mandou|transferiu|pagou)\b|\bpix para voce\b"
 )
+_SCHEDULED = re.compile(r"\bagendad[oa]\b|\bagendamento\b")
 
 
 class ReceiptReason(StrEnum):
@@ -94,19 +102,22 @@ def _month(name: str) -> int:
 
 
 def find_pix_id(text: str) -> str | None:
-    match = _PIX_ID.search(text)
-    return "".join(match[0].split()) if match else None
+    for match in _PIX_ID.finditer(text):
+        *start, end = match[0].split()
+        # Otherwise an id that lost a character would borrow one from the next line.
+        if not start or (len(end) >= 4 and re.search(r"\d", end)):
+            return "".join([*start, end])
+    return None
 
 
 def check_kind(transcript: str) -> None:
     """Refuses what is not a Pix that was already sent."""
     if not mentions(transcript, "pix") and find_pix_id(transcript) is None:
         raise ReceiptError(ReceiptReason.NOT_PIX)
-    # Line by line: "Comprovante Pix" followed by "Recebido por" is not a received Pix.
-    lines = [_one_line(line) for line in fold(transcript).splitlines()]
-    if any(_RECEIVED.search(line) for line in lines):
+    words = " ".join(re.findall(r"\w+", fold(transcript)))
+    if _RECEIVED.search(words):
         raise ReceiptError(ReceiptReason.RECEIVED)
-    if any(_SCHEDULED.search(line) for line in lines):
+    if _SCHEDULED.search(words):
         raise ReceiptError(ReceiptReason.SCHEDULED)
 
 

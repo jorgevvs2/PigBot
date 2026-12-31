@@ -79,6 +79,14 @@ def refusal(transcript: str = TRANSCRIPT, **changes: Any) -> ReceiptReason:
         ("CNPJ 12.345.678/0001-90", []),
         ("CPF 123.456.789-00", []),
         ("14:35:12", []),
+        # Cents in small raised type must not disappear.
+        ("R$ 47⁹⁰", []),
+        ("R$ 1.234⁵⁶", []),
+        ("R$ 47 90", []),
+        ("R$ 47, 90", []),
+        ("R$ 47\n90", []),
+        ("R$ 47\n,90", []),
+        ("R$ 50\n30/12/2026", ["50"]),
         ("Agência 1234 Conta 56789-0", []),
         (PIX_ID, []),
     ],
@@ -118,6 +126,12 @@ def test_find_pix_id() -> None:
     assert find_pix_id(PIX_ID + "9") is None
 
 
+@pytest.mark.parametrize("following", ["R$ 47,90", "A conta", "Ao valor", "Nome"])
+def test_short_pix_id_does_not_borrow_from_the_next_line(following: str) -> None:
+    borrowed = following.split()[0].rstrip("$")
+    assert find_pix_id(f"{PIX_ID[: 32 - len(borrowed)]}\n{following}") is None
+
+
 @pytest.mark.parametrize(
     ("text", "reason"),
     [
@@ -129,6 +143,24 @@ def test_find_pix_id() -> None:
         ("Transferência recebida\n" + PIX_ID, "received"),
         ("Pix agendado\nR$ 10,00", "scheduled"),
         ("Pix\nAgendado para 05/01/2027", "scheduled"),
+        ("Transferência Pix recebida", "received"),
+        ("Pix\nrecebido", "received"),
+        ("Pix\nVocê\nrecebeu", "received"),
+        ("Pix - Recebido", "received"),
+        ("Transferência via Pix recebida", "received"),
+        ("Pagamento recebido\nPix", "received"),
+        ("Recebimento de Pix", "received"),
+        ("Comprovante de recebimento\nPix", "received"),
+        ("Recebido via Pix", "received"),
+        ("João te enviou um Pix", "received"),
+        ("João enviou um Pix para você", "received"),
+        ("Comprovante de agendamento\nPix", "scheduled"),
+        ("Agendamento Pix", "scheduled"),
+        ("Pagamento agendado\nPix", "scheduled"),
+        ("Transferência Pix agendada", "scheduled"),
+        ("Pix\nAgendada para 05/01", "scheduled"),
+        ("Pix\nagendado", "scheduled"),
+        ("Pix\nSituação: Agendado", "scheduled"),
     ],
 )
 def test_refused_kinds(text: str, reason: str) -> None:
@@ -144,6 +176,9 @@ def test_refused_kinds(text: str, reason: str) -> None:
         "Pix enviado\nQuem recebeu\nJoão",
         "Pix recebido por João",
         "Comprovante Pix\nRecebido por João",
+        "Pix recebido\npor João",
+        "Pix recebido pelo destinatário",
+        "Você enviou um Pix\nPara João",
     ],
 )
 def test_sent_pix_is_accepted(text: str) -> None:

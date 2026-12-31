@@ -26,7 +26,7 @@ Feita em 2026-12-31, na RTX 4060, com `app/parsing/receipt_benchmark.py` e image
 | 8 comprovantes reais | 8 aceitos, com valor e data iguais nas duas leituras |
 | ID da transação | lido em 7 dos 8 |
 | Imagem vazia, foto comum, Pix recebido e Pix agendado (os dois últimos inventados) | 4 de 4 recusadas |
-| Tempo | mediana de 4,5 s, pior de 11,6 s |
+| Tempo | mediana de cerca de 5 s; a primeira imagem, com o modelo descarregado, demora mais |
 
 Em um teste anterior, só com a extração, uma imagem vazia resultou em "R$ 100,00, João Silva". A transcrição evita esse caso.
 
