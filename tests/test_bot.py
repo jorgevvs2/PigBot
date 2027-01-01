@@ -881,7 +881,16 @@ async def test_batch_is_listed_and_saved_with_one_tap(store: DraftStore, db: Ses
 
 
 async def test_batch_shows_installments_and_people(store: DraftStore, db: Session) -> None:
-    db.add(Card(payment_method="Nubank", closing_day=3, due_day=10))
+    db.add(
+        Card(
+            payment_method="Nubank",
+            name="Nubank",
+            bank="Nubank",
+            color="purple",
+            closing_day=3,
+            due_day=10,
+        )
+    )
     db.commit()
     [message] = await ask_batch(store, {}, {**MARKET, "payment_method": "Nubank", "person": "mãe"})
 

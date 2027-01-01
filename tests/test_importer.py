@@ -59,6 +59,15 @@ def test_central_rows_get_the_categories_of_the_design() -> None:
     assert [entry.category for entry in entries] == [row[3] for row in rows]
 
 
+def test_unknown_payment_method_stops_the_import() -> None:
+    sheet = Workbook().active
+    for column, value in enumerate(("Janeiro", 5, "x", "Gasto único", None, "Cheque", 10), 2):
+        sheet.cell(11, column, value)
+
+    with pytest.raises(PlannerError, match="linha 11"):
+        _read_central(sheet)
+
+
 def test_limits_of_categories_that_are_now_one_add_up() -> None:
     old = {"Moradia": Decimal("1000"), "Energia e água": Decimal("200.50"), "Gatas": Decimal("3")}
 

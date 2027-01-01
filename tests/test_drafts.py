@@ -51,7 +51,16 @@ def store(engine: Engine, db: Session) -> DraftStore:
 
 
 def add_card(db: Session) -> None:
-    db.add(Card(payment_method="Nubank", closing_day=3, due_day=10))
+    db.add(
+        Card(
+            payment_method="Nubank",
+            name="Nubank",
+            bank="Nubank",
+            color="purple",
+            closing_day=3,
+            due_day=10,
+        )
+    )
     db.commit()
 
 
@@ -286,6 +295,29 @@ def test_card_without_dates_keeps_the_draft(store: DraftStore, db: Session) -> N
 
     add_card(db)
     assert store.confirm(DRAFT, USER).counts_on == date(2027, 1, 10)
+
+
+def test_card_saved_without_dates_keeps_the_draft(store: DraftStore, db: Session) -> None:
+    add_card(db)
+    db.execute(update(Card).values(closing_day=None, due_day=None))
+    db.commit()
+    assert store.create(DRAFT, USER, expense(payment_method="Nubank")).counts_on is None
+
+    with pytest.raises(CardNotConfigured):
+        store.confirm(DRAFT, USER)
+    assert (count(db, Entry), count(db, ExpenseDraft)) == (0, 1)
+
+
+def test_card_keeps_its_due_day_after_a_short_month(store: DraftStore, db: Session) -> None:
+    add_card(db)
+    db.execute(update(Card).values(closing_day=20, due_day=31))
+    db.commit()
+    bought = expense(payment_method="Nubank", purchase_date=date(2026, 11, 2))
+
+    assert store.create(DRAFT, USER, bought).counts_on == date(2026, 11, 30)
+    store.confirm(DRAFT, USER)
+    entry = db.scalars(select(Entry)).one()
+    assert (entry.start_month, entry.day) == (date(2026, 11, 1), 31)
 
 
 def test_confirmation_uses_the_current_card_dates(store: DraftStore, db: Session) -> None:

@@ -236,6 +236,7 @@ ENTRIES: list[Row] = [
 ]
 
 GOALS = {"Casa": "40000.00", "Reserva": "8000.00", "Viagem": "3500.00"}
+CARD_COLORS = {"Nubank": "purple", "Itaú": "orange", "Mercado Pago": "yellow"}
 CARDS = {"Nubank": (1, 8), "Itaú": (4, 11), "Mercado Pago": (7, 14)}
 LIMITS = {
     "Mercado": "700.00",

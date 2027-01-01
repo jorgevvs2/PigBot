@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -7,8 +9,10 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.cli import set_user
+from app.domain.invoices import UNKNOWN_DAY
 from app.main import app
-from app.persistence.models import Entry
+from app.persistence import repository
+from app.persistence.models import Card, Entry, InvoicePayment, Reimbursement, Settlement
 
 
 def payload(**changes: Any) -> dict[str, Any]:
@@ -341,3 +345,161 @@ def test_year_has_twelve_months(client: TestClient) -> None:
     client.post("/api/entries", json=payload(kind="fixed", start_month="2027-06"))
     year = client.get("/api/years/2027").json()
     assert [m["expenses"] for m in year] == ["0.00"] * 5 + ["0.10"] * 7
+
+
+def new_card(name: str = "Viagens", **changes: Any) -> dict[str, Any]:
+    data = {"name": name, "bank": "Banco", "color": "blue", "closing_day": 12, "due_day": 20}
+    return data | {"id": str(uuid4())} | changes
+
+
+def test_adding_the_same_card_twice_keeps_one(client: TestClient) -> None:
+    data = new_card()
+    first, second = (client.post("/api/cards", json=data) for _ in range(2))
+    assert (first.status_code, second.status_code) == (201, 201)
+    assert first.json() == second.json()
+
+    with ThreadPoolExecutor() as pool:
+        list(
+            pool.map(
+                lambda _: client.post("/api/cards", json=new_card("Casa", id=data["id"])), "abc"
+            )
+        )
+    assert [c["payment_method"] for c in client.get("/api/cards").json()] == ["Viagens"]
+
+    # Another card with the same name is not the same card.
+    assert client.post("/api/cards", json=new_card()).json()["payment_method"] == "Viagens 2"
+
+
+def test_simultaneous_cards_do_not_conflict(client: TestClient) -> None:
+    with ThreadPoolExecutor() as pool:
+        answers = list(pool.map(lambda _: client.post("/api/cards", json=new_card()), range(4)))
+    assert sorted(a.json()["payment_method"] for a in answers) == [
+        "Viagens",
+        "Viagens 2",
+        "Viagens 3",
+        "Viagens 4",
+    ]
+
+
+def test_renaming_a_card_keeps_its_purchases(client: TestClient) -> None:
+    client.post("/api/cards", json=new_card())
+    data = payload(payment_method="Viagens", occurred_on="2027-01-05")
+    client.post("/api/entries", json=data)
+    before = month(client)["occurrences"]
+
+    change = {k: v for k, v in new_card("Férias", closing_day=1, due_day=2).items() if k != "id"}
+    assert client.put("/api/cards/Viagens", json=change).status_code == 204
+
+    [card] = client.get("/api/cards").json()
+    assert (card["payment_method"], card["name"]) == ("Viagens", "Férias")
+    assert [e["id"] for e in client.get("/api/cards/Viagens/entries").json()] == [data["id"]]
+    # The new dates are only for new purchases.
+    assert month(client)["occurrences"] == before
+
+
+def test_inactive_card_keeps_its_history_and_can_return(client: TestClient, db: Session) -> None:
+    client.post("/api/cards", json=new_card())
+    bought = payload(payment_method="Viagens")
+    client.post("/api/entries", json=bought)
+    client.post("/api/entries", json=payload())
+    income = payload(kind="income", category="Salário", payment_method="Viagens")
+    client.post("/api/entries", json=income)
+    url = "/api/cards/Viagens/active"
+
+    def since() -> str | None:
+        return client.get("/api/cards").json()[0]["inactive_since"]
+
+    assert client.put(url, json={"active": False}).status_code == 204
+    assert since() == date.today().isoformat()
+    db.execute(update(Card).values(inactive_since=date(2026, 5, 4)))
+    db.commit()
+    client.put(url, json={"active": False})
+    assert since() == "2026-05-04"
+
+    [entry] = client.get("/api/cards/Viagens/entries").json()
+    assert entry == client.get(f"/api/entries/{bought['id']}").json()
+    assert "Viagens" not in client.get("/api/options").json()["payment_methods"]
+
+    for _ in range(2):
+        assert client.put(url, json={"active": True}).status_code == 204
+        assert since() is None
+    assert client.get("/api/options").json()["payment_methods"][-1] == "Viagens"
+
+
+def test_paying_an_invoice_is_idempotent_and_reversible(client: TestClient, db: Session) -> None:
+    client.post("/api/cards", json=new_card())
+    url = "/api/invoices/Viagens/2027-01"
+    key, today = ("Viagens", date(2027, 1, 1)), date.today()
+
+    def payments() -> dict[tuple[str, date], date]:
+        db.rollback()
+        return repository.load_invoice_payments(db)
+
+    assert client.put(url, json={"paid": True}).status_code == 204
+    assert payments() == {key: today}
+    db.execute(update(InvoicePayment).values(paid_on=today - timedelta(3)))
+    db.commit()
+    client.put(url, json={"paid": True})
+    assert payments() == {key: today - timedelta(3)}
+
+    for _ in range(2):
+        assert client.put(url, json={"paid": False}).status_code == 204
+        assert payments() == {}
+    client.put(url, json={"paid": True})
+    assert payments() == {key: today}
+
+
+def test_invoice_paid_on_an_unknown_day(client: TestClient, db: Session) -> None:
+    client.post("/api/cards", json=new_card())
+    db.add(InvoicePayment(payment_method="Viagens", month=date(2027, 1, 1), paid_on=None))
+    db.commit()
+
+    client.put("/api/invoices/Viagens/2027-01", json={"paid": True})
+
+    assert list(repository.load_invoice_payments(db).values()) == [UNKNOWN_DAY]
+
+
+@pytest.mark.parametrize("method", ["Inventado", "pix", "", "a\x00b", "x" * 31])
+def test_unknown_payment_method_is_refused(client: TestClient, method: str) -> None:
+    data = payload()
+    client.post("/api/entries", json=data)
+
+    new = client.post("/api/entries", json=payload(payment_method=method))
+    change = client.put(f"/api/entries/{data['id']}", json=data | {"payment_method": method})
+
+    assert (new.status_code, change.status_code) == (422, 422)
+    if len(method) <= 30:
+        assert new.json()["detail"] == "Esta forma de pagamento não existe."
+    assert [e["payment_method"] for e in client.get("/api/entries").json()] == ["Pix"]
+
+
+def test_purchase_on_a_new_card_is_accepted(client: TestClient) -> None:
+    client.post("/api/cards", json=new_card())
+    data = payload(payment_method="Viagens", kind="installment", total_months=2)
+
+    assert client.post("/api/entries", json=data).json()["payment_method"] == "Viagens"
+
+    result = month(client, "2027-02")
+    assert result["occurrences"][0]["payment_method"] == "Viagens"
+    # Without the day of the purchase, only its invoice is known.
+    assert result["occurrences"][0]["occurred_on"] is None
+    assert result["payments"][0]["payment_method"] == "Viagens"
+
+
+def test_confirmations_keep_the_first_day(client: TestClient, db: Session) -> None:
+    data = payload(person="Edu")
+    client.post("/api/entries", json=data)
+    for path, table in (("settlements", Settlement), ("reimbursements", Reimbursement)):
+        url = f"/api/entries/{data['id']}/{path}/2027-01"
+        client.put(url, json={"settled": True})
+        assert db.scalars(select(table.settled_on)).one() == date.today()
+        db.execute(update(table).values(settled_on=date(2026, 5, 4)))
+        db.commit()
+        client.put(url, json={"settled": True})
+        assert db.scalars(select(table.settled_on)).one() == date(2026, 5, 4)
+        db.commit()
+
+
+def test_entry_created_as_paid_does_not_invent_the_day(client: TestClient, db: Session) -> None:
+    client.post("/api/entries", json=payload(settled=True))
+    assert db.scalars(select(Settlement.settled_on)).one() is None

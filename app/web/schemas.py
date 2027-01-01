@@ -14,11 +14,11 @@ from pydantic import (
     model_validator,
 )
 
+from app.domain.cards import KEY_LENGTH, CardColor
 from app.domain.enums import (
     CATEGORY_LENGTH,
     EXPENSE_KINDS,
     EntryKind,
-    PaymentMethod,
     is_valid_category,
 )
 from app.domain.months import first_day, format_month, parse_month
@@ -53,7 +53,8 @@ class EntryData(BaseModel):
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
     ]
     category: str = Field(max_length=CATEGORY_LENGTH)
-    payment_method: PaymentMethod | None = None
+    # Who saves it must check that it exists: cards are in the database.
+    payment_method: str | None = Field(default=None, max_length=KEY_LENGTH)
     amount: Amount
     start_month: Month
     day: int = Field(ge=1, le=31)
@@ -214,14 +215,36 @@ class VoucherConfigData(BaseModel):
 
 
 class CardIn(BaseModel):
-    closing_day: int = Field(ge=1, le=31)
-    due_day: int = Field(ge=1, le=31)
+    name: ShortText
+    bank: ShortText
+    color: CardColor
+    closing_day: int | None = Field(ge=1, le=31)
+    due_day: int | None = Field(ge=1, le=31)
+
+    @model_validator(mode="after")
+    def check_days(self) -> Self:
+        if (self.closing_day is None) != (self.due_day is None):
+            raise ValueError("Informe o fechamento e o vencimento.")
+        return self
 
 
-class CardOut(BaseModel):
-    payment_method: PaymentMethod
-    closing_day: int | None
-    due_day: int | None
+class CardCreate(CardIn):
+    id: UUID
+
+
+class CardOut(CardIn):
+    model_config = ConfigDict(from_attributes=True)
+
+    payment_method: str
+    inactive_since: date | None
+
+
+class CardActiveIn(BaseModel):
+    active: bool
+
+
+class InvoiceIn(BaseModel):
+    paid: bool
 
 
 class LimitIn(BaseModel):

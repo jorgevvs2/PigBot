@@ -1,8 +1,16 @@
 import { Fragment, useState, type FormEvent } from "react";
 import { useChange, useGet, type CardDates } from "../api";
 import { Dialog } from "./Dialog";
+import { newId } from "./EntryDialog";
 import { LoadError } from "./LoadError";
 import { showToast } from "./Toast";
+
+/** The cards the bot knows. They are offered here even before they exist. */
+const KNOWN = [
+  { name: "Itaú", color: "orange" },
+  { name: "Mercado Pago", color: "yellow" },
+  { name: "Nubank", color: "purple" },
+];
 
 interface Props {
   onClose: () => void;
@@ -21,18 +29,28 @@ export function CardsDialog({ onClose }: Props) {
 
 function CardsForm({ cards, onClose }: Props & { cards: CardDates[] }) {
   const change = useChange();
-  const [rows, setRows] = useState(
-    cards.map((card) => ({
-      name: card.payment_method,
+  const [rows, setRows] = useState(() => {
+    const missing = KNOWN.filter(({ name }) => !cards.some((c) => c.payment_method === name)).map(
+      (known) => ({
+        ...known,
+        payment_method: known.name,
+        bank: known.name,
+        closing_day: null,
+        due_day: null,
+        newId: newId(),
+      }),
+    );
+    return [...cards.map((card) => ({ ...card, newId: null })), ...missing].map((card) => ({
+      ...card,
       closing: String(card.closing_day ?? ""),
       due: String(card.due_day ?? ""),
       saved: card.closing_day !== null,
-    })),
-  );
+    }));
+  });
   const [error, setError] = useState("");
 
-  function edit(name: string, value: { closing?: string; due?: string }) {
-    setRows(rows.map((row) => (row.name === name ? { ...row, ...value } : row)));
+  function edit(method: string, value: { closing?: string; due?: string }) {
+    setRows(rows.map((row) => (row.payment_method === method ? { ...row, ...value } : row)));
   }
 
   async function save(event: FormEvent) {
@@ -47,10 +65,21 @@ function CardsForm({ cards, onClose }: Props & { cards: CardDates[] }) {
     }
     try {
       for (const row of filled) {
+        const body = {
+          name: row.name,
+          bank: row.bank,
+          color: row.color,
+          closing_day: Number(row.closing),
+          due_day: Number(row.due),
+        };
+        if (row.newId) {
+          await change.mutateAsync({ method: "POST", path: "cards", body: { ...body, id: row.newId } });
+        }
+        // Also after creating it: on a second try, the card may exist with the days of the first.
         await change.mutateAsync({
           method: "PUT",
-          path: `cards/${encodeURIComponent(row.name)}`,
-          body: { closing_day: Number(row.closing), due_day: Number(row.due) },
+          path: `cards/${encodeURIComponent(row.payment_method)}`,
+          body,
         });
       }
       showToast("Cartões atualizados");
@@ -68,7 +97,7 @@ function CardsForm({ cards, onClose }: Props & { cards: CardDates[] }) {
       </p>
       <div className="fields">
         {rows.map((row) => (
-          <Fragment key={row.name}>
+          <Fragment key={row.payment_method}>
             <label>
               {row.name}: fecha no dia
               <input
@@ -76,7 +105,7 @@ function CardsForm({ cards, onClose }: Props & { cards: CardDates[] }) {
                 min={1}
                 max={31}
                 value={row.closing}
-                onChange={(e) => edit(row.name, { closing: e.target.value })}
+                onChange={(e) => edit(row.payment_method, { closing: e.target.value })}
               />
             </label>
             <label>
@@ -86,7 +115,7 @@ function CardsForm({ cards, onClose }: Props & { cards: CardDates[] }) {
                 min={1}
                 max={31}
                 value={row.due}
-                onChange={(e) => edit(row.name, { due: e.target.value })}
+                onChange={(e) => edit(row.payment_method, { due: e.target.value })}
               />
             </label>
           </Fragment>

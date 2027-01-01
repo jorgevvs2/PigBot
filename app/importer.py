@@ -17,6 +17,7 @@ from app.domain.enums import (
     SAVING_KINDS,
     Category,
     EntryKind,
+    PaymentMethod,
     current_category,
 )
 from app.domain.months import add_months
@@ -118,7 +119,7 @@ def _read_central(sheet: Any) -> dict[int, tuple[Entry, int, bool]]:
                 kind=kind,
                 description=str(description),
                 category=category or Category.OTHER,
-                payment_method=method,
+                payment_method=None if method is None else PaymentMethod(method),
                 amount=money(amount),
                 start_month=MONTHS[month],
                 day=int(day),

@@ -141,6 +141,9 @@ export interface VoucherConfig {
 
 export interface CardDates {
   payment_method: string;
+  name: string;
+  bank: string;
+  color: string;
   closing_day: number | null;
   due_day: number | null;
 }

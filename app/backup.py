@@ -297,6 +297,8 @@ class _Translation:
     warnings: dict[str, None] = field(default_factory=dict)  # Ordered and without repetition.
     # Old files get the voucher rule. In newer ones, the person chose the category.
     voucher_rule: bool = True
+    # The cards created on the site are only in the database.
+    methods: set[str] = field(default_factory=lambda: set(PaymentMethod))
 
     def warn(self, text: str) -> None:
         self.warnings[text] = None
@@ -321,9 +323,9 @@ class _Translation:
             self.warn(f"A categoria “{name}” não existe aqui e vira “{fallback}”.")
         return category or fallback
 
-    def method(self, name: str) -> PaymentMethod:
-        if name in list(PaymentMethod):
-            return PaymentMethod(name)
+    def method(self, name: str) -> str:
+        if name in self.methods:
+            return name
         self.warn(f"O pagamento “{name}” não existe aqui e vira “{PaymentMethod.OTHER}”.")
         return PaymentMethod.OTHER
 
@@ -416,7 +418,9 @@ def import_backup(
     Replacing leaves only what is in the file. Otherwise, records with the same id are updated,
     new ones are added and the rest stays as it is.
     """
-    translation = _Translation(voucher_rule=file.categorySet != CATEGORY_SET)
+    translation = _Translation(
+        voucher_rule=file.categorySet != CATEGORY_SET, methods=repository.payment_methods(db)
+    )
     goals = _translate_goals(file.goals, translation)
     if not replace:
         for category in db.scalars(select(Goal.category)):

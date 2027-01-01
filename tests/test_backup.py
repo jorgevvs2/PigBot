@@ -413,3 +413,24 @@ def test_the_voucher_rule_is_only_for_old_files(
 
     records = by_id(export(client))
     assert (records["a"]["category"], records["b"]["category"]) == expected
+
+
+@pytest.mark.parametrize("replace", [False, True])
+def test_purchases_on_a_new_card(client: TestClient, replace: bool) -> None:
+    file = backup(record(method="Viagens"), record(id="b", method="a\x01b"))
+    params = {"dry_run": False, "replace": replace}
+
+    # Without the card, the purchases are kept in another payment method.
+    response = client.post("/api/backup", params=params, json=file)
+    assert response.status_code == 200
+    assert "O pagamento “Viagens” não existe aqui e vira “Outro”." in response.json()["warnings"]
+    assert {e["payment_method"] for e in client.get("/api/entries").json()} == {"Outro"}
+
+    card = {"name": "Viagens", "bank": "Banco", "color": "blue", "closing_day": 3, "due_day": 10}
+    client.post("/api/cards", json=card | {"id": "54f0d754-0a5f-4ce7-94bc-40c0245acc48"})
+    client.post("/api/backup", params=params, json=file)
+    content = client.get("/api/backup").content
+    response = client.post("/api/backup", params=params, content=content)
+    assert response.json()["warnings"] == []
+    methods = {r["method"] for r in by_id(export(client)).values()}
+    assert methods == {"Viagens", "Outro"}

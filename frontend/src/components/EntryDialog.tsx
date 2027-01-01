@@ -328,7 +328,7 @@ function EntryForm({ month, entry, defaults, options, onDone }: FormProps) {
 }
 
 /** crypto.randomUUID only exists over HTTPS, and the site may run over HTTP at home. */
-function newId(): string {
+export function newId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   bytes[6] = (bytes[6]! & 0x0f) | 0x40;
   bytes[8] = (bytes[8]! & 0x3f) | 0x80;

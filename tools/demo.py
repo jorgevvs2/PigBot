@@ -18,6 +18,7 @@ from app.persistence.database import get_db
 from app.persistence.models import User
 from app.web.auth import current_user
 from tools.demo_data import (
+    CARD_COLORS,
     CARDS,
     ENTRIES,
     GOALS,
@@ -47,7 +48,15 @@ def seed(client: TestClient) -> None:
     for number, entry in enumerate(sorted(ENTRIES, key=_day_registered)):
         send("POST", "entries", {"id": str(uuid5(NAMESPACE_URL, f"pigbot-demo-{number}")), **entry})
     for method, (closing_day, due_day) in CARDS.items():
-        send("PUT", f"cards/{method}", {"closing_day": closing_day, "due_day": due_day})
+        card = {
+            "id": str(uuid5(NAMESPACE_URL, f"pigbot-demo-{method}")),
+            "name": method,
+            "bank": method,
+            "color": CARD_COLORS[method],
+            "closing_day": closing_day,
+            "due_day": due_day,
+        }
+        send("POST", "cards", card)
     for category, amount in LIMITS.items():
         send("PUT", f"limits/{category}", {"amount": amount})
     send("PUT", "investments", {"initial_balance": INITIAL_INVESTMENT})

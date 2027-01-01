@@ -1,3 +1,4 @@
+from collections import Counter
 from datetime import date
 from typing import Annotated
 from uuid import UUID
@@ -9,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app import backup
 from app.config import Settings
-from app.domain.cards import CARD_METHODS
+from app.domain.cards import card_key
 from app.domain.enums import (
     EXPENSE_CATEGORIES,
     KIND_LABELS,
@@ -52,8 +53,9 @@ from app.web import auth, schemas
 Db = Annotated[Session, Depends(get_db)]
 CurrentUser = Annotated[User, Depends(auth.current_user)]
 
-# Any fixed number, other than the lock of the imports.
+# Any fixed numbers, other than the lock of the imports.
 GOALS_LOCK = 7_264_002
+CARDS_LOCK = 7_264_003
 
 public = APIRouter(prefix="/api")
 private = APIRouter(prefix="/api", dependencies=[Depends(auth.current_user)])
@@ -107,7 +109,14 @@ def options(db: Db) -> schemas.OptionsOut:
             schemas.KindOption(value=k, label=KIND_LABELS[k], categories=categories(k))
             for k in EntryKind
         ],
-        payment_methods=list(PaymentMethod),
+        payment_methods=[
+            *PaymentMethod,
+            *(
+                card.payment_method
+                for card in repository.load_cards(db)
+                if card.inactive_since is None and card.payment_method not in PaymentMethod
+            ),
+        ],
         people=sorted(p for p in people if p),
         goal_names={category: goal.name for category, goal in goals.items()},
     )
@@ -129,6 +138,14 @@ def check_goal(db: Session, data: schemas.EntryData) -> None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Esta meta não existe mais.")
 
 
+def check_payment_method(db: Session, data: schemas.EntryData) -> None:
+    method = data.payment_method
+    if method is not None and method not in repository.payment_methods(db):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Esta forma de pagamento não existe."
+        )
+
+
 def find_entry(db: Session, entry_id: UUID) -> Entry:
     entry = db.get(Entry, entry_id)
     if entry is None:
@@ -145,16 +162,18 @@ def entry_out(entry: Entry, settled_count: int) -> schemas.EntryOut:
     )
 
 
+def entries_out(db: Session, entries: list[Entry]) -> list[schemas.EntryOut]:
+    counts = Counter(entry_id for entry_id, _ in repository.load_settled(db))
+    return [entry_out(entry, counts[entry.id]) for entry in entries]
+
+
 def count_settled(db: Session, entry_id: UUID) -> int:
     return sum(1 for settled_id, _ in repository.load_settled(db) if settled_id == entry_id)
 
 
 @private.get("/entries")
 def list_entries(db: Db) -> list[schemas.EntryOut]:
-    counts: dict[UUID, int] = {}
-    for entry_id, _ in repository.load_settled(db):
-        counts[entry_id] = counts.get(entry_id, 0) + 1
-    return [entry_out(e, counts.get(e.id, 0)) for e in repository.load_entries(db)]
+    return entries_out(db, repository.load_entries(db))
 
 
 @private.get("/entries/{entry_id}")
@@ -165,6 +184,7 @@ def get_entry(entry_id: UUID, db: Db) -> schemas.EntryOut:
 @private.post("/entries", status_code=status.HTTP_201_CREATED)
 def create_entry(data: schemas.EntryCreate, db: Db) -> schemas.EntryOut:
     check_goal(db, data)
+    check_payment_method(db, data)
     values = data.model_dump(exclude={"settled", "reimbursed"})
     repository.create_entry(db, values, settled=data.settled, reimbursed=data.reimbursed)
     db.commit()
@@ -175,6 +195,7 @@ def create_entry(data: schemas.EntryCreate, db: Db) -> schemas.EntryOut:
 def update_entry(entry_id: UUID, data: schemas.EntryData, db: Db) -> schemas.EntryOut:
     entry = find_entry(db, entry_id)
     check_goal(db, data)
+    check_payment_method(db, data)
     for name, value in data.model_dump().items():
         setattr(entry, name, value)
     repository.drop_settlements_outside_schedule(db, entry)
@@ -195,7 +216,7 @@ def settle(entry_id: UUID, month: schemas.Month, data: schemas.SettlementIn, db:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Este lançamento não acontece neste mês."
         )
-    repository.set_settled(db, entry_id, month, data.settled)
+    repository.set_settled(db, entry_id, month, data.settled, today=date.today())
     db.commit()
 
 
@@ -206,7 +227,7 @@ def reimburse(entry_id: UUID, month: schemas.Month, data: schemas.SettlementIn, 
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Não há reembolso a receber neste mês."
         )
-    repository.set_settled(db, entry_id, month, data.settled, Reimbursement)
+    repository.set_settled(db, entry_id, month, data.settled, Reimbursement, today=date.today())
     db.commit()
 
 
@@ -344,7 +365,7 @@ def upload_backup(
     return result
 
 
-# Voucher, investments, limits and goals
+# Voucher
 
 
 @private.get("/voucher")
@@ -368,27 +389,67 @@ def put_voucher_config(data: schemas.VoucherConfigData, db: Db) -> schemas.Vouch
     return data
 
 
+# Cards and invoices
+
+
+def find_card(db: Session, payment_method: str) -> Card:
+    card = db.get(Card, payment_method)
+    if card is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Cartão não encontrado.")
+    return card
+
+
 @private.get("/cards")
 def get_cards(db: Db) -> list[schemas.CardOut]:
-    saved = {card.payment_method: card for card in db.scalars(select(Card))}
-    return [
-        schemas.CardOut(
-            payment_method=method,
-            closing_day=saved[method].closing_day if method in saved else None,
-            due_day=saved[method].due_day if method in saved else None,
+    return [schemas.CardOut.model_validate(card) for card in repository.load_cards(db)]
+
+
+@private.post("/cards", status_code=status.HTTP_201_CREATED)
+def create_card(data: schemas.CardCreate, db: Db) -> schemas.CardOut:
+    # One at a time, so that two cards never get the same key.
+    db.execute(select(func.pg_advisory_xact_lock(CARDS_LOCK)))
+    card = db.scalars(select(Card).filter_by(request_id=data.id)).one_or_none()
+    if card is None:
+        card = Card(
+            payment_method=card_key(data.name, db.scalars(select(Card.payment_method))),
+            request_id=data.id,
+            **data.model_dump(exclude={"id"}),
         )
-        for method in CARD_METHODS
-    ]
+        db.add(card)
+        db.commit()
+    return schemas.CardOut.model_validate(card)
 
 
 @private.put("/cards/{payment_method}", status_code=status.HTTP_204_NO_CONTENT)
-def put_card(payment_method: PaymentMethod, data: schemas.CardIn, db: Db) -> None:
-    if payment_method not in CARD_METHODS:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, "Esta forma de pagamento não é um cartão."
-        )
-    db.merge(Card(payment_method=payment_method.value, **data.model_dump()))
+def put_card(payment_method: str, data: schemas.CardIn, db: Db) -> None:
+    """New dates are only for new purchases: each entry keeps the invoice it had."""
+    card = find_card(db, payment_method)
+    for name, value in data.model_dump().items():
+        setattr(card, name, value)
     db.commit()
+
+
+@private.put("/cards/{payment_method}/active", status_code=status.HTTP_204_NO_CONTENT)
+def put_card_active(payment_method: str, data: schemas.CardActiveIn, db: Db) -> None:
+    card = find_card(db, payment_method)
+    card.inactive_since = None if data.active else card.inactive_since or date.today()
+    db.commit()
+
+
+@private.get("/cards/{payment_method}/entries")
+def get_card_entries(payment_method: str, db: Db) -> list[schemas.EntryOut]:
+    find_card(db, payment_method)
+    return entries_out(db, repository.load_purchases(db, payment_method))
+
+
+@private.put("/invoices/{payment_method}/{month}", status_code=status.HTTP_204_NO_CONTENT)
+def put_invoice(payment_method: str, month: schemas.Month, data: schemas.InvoiceIn, db: Db) -> None:
+    find_card(db, payment_method)
+    repository.set_invoice_paid(db, payment_method, month, data.paid, date.today())
+    db.commit()
+
+
+# Investments, limits and goals
 
 
 @private.put("/investments", status_code=status.HTTP_204_NO_CONTENT)

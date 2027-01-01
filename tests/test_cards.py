@@ -1,4 +1,6 @@
 from datetime import date
+from typing import Any
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -25,26 +27,87 @@ def test_invoice_month(closing: int, due: int, purchase: date, month: date) -> N
     assert invoice_month(purchase, closing, due) == month
 
 
-def test_cards_start_without_dates(client: TestClient) -> None:
-    assert client.get("/api/cards").json() == [
-        {"payment_method": name, "closing_day": None, "due_day": None}
-        for name in ("Itaú", "Mercado Pago", "Nubank")
-    ]
+def card(name: str = "Viagens", **changes: Any) -> dict[str, Any]:
+    data = {"name": name, "bank": "Banco", "color": "blue", "closing_day": 12, "due_day": 20}
+    return data | changes
 
 
-def test_card_dates_can_be_set_and_changed(client: TestClient) -> None:
-    for days in ({"closing_day": 3, "due_day": 10}, {"closing_day": 28, "due_day": 5}):
-        assert client.put("/api/cards/Nubank", json=days).status_code == 204
-        assert client.get("/api/cards").json()[2] == {"payment_method": "Nubank", **days}
+def add(client: TestClient, name: str = "Viagens", **changes: Any) -> str:
+    response = client.post("/api/cards", json=card(name, **changes) | {"id": str(uuid4())})
+    assert response.status_code == 201, response.text
+    return response.json()["payment_method"]
+
+
+def test_there_are_no_cards_at_first(client: TestClient) -> None:
+    assert client.get("/api/cards").json() == []
+
+
+def test_new_card_is_listed_by_name(client: TestClient) -> None:
+    assert [add(client, name) for name in ("Viagens", "Itaú")] == ["Viagens", "Itaú"]
+
+    first, second = client.get("/api/cards").json()
+
+    assert first["payment_method"] == "Itaú"
+    assert second == card() | {"payment_method": "Viagens", "inactive_since": None}
+
+
+def test_card_can_be_changed(client: TestClient) -> None:
+    add(client, "Nubank")
+    for days in ({"closing_day": 28, "due_day": 5}, {"closing_day": None, "due_day": None}):
+        data = card("Roxinho", color="purple", **days)
+        assert client.put("/api/cards/Nubank", json=data).status_code == 204
+        expected = data | {"payment_method": "Nubank", "inactive_since": None}
+        assert client.get("/api/cards").json() == [expected]
 
 
 @pytest.mark.parametrize(
-    ("card", "closing", "due"), [("Pix", 3, 10), ("Nubank", 0, 10), ("Nubank", 3, 32)]
+    "changes",
+    [
+        {"closing_day": 0},
+        {"due_day": 32},
+        {"closing_day": None},
+        {"due_day": None},
+        {"name": "  "},
+        {"bank": "  "},
+        {"name": "x" * 81},
+        {"color": "pink"},
+    ],
 )
-def test_invalid_cards_are_rejected(client: TestClient, card: str, closing: int, due: int) -> None:
-    days = {"closing_day": closing, "due_day": due}
-    assert client.put(f"/api/cards/{card}", json=days).status_code == 422
+def test_invalid_cards_are_rejected(client: TestClient, changes: dict[str, Any]) -> None:
+    add(client)
+    before = client.get("/api/cards").json()
+    new = card(**changes) | {"id": str(uuid4())}
+    assert client.post("/api/cards", json=new).status_code == 422
+    assert client.put("/api/cards/Viagens", json=card(**changes)).status_code == 422
+    assert client.get("/api/cards").json() == before
+
+
+def test_names_are_trimmed(client: TestClient) -> None:
+    assert add(client, "  Viagens ", bank=" Banco ") == "Viagens"
+    [saved] = client.get("/api/cards").json()
+    assert (saved["name"], saved["bank"]) == ("Viagens", "Banco")
+
+
+def test_taken_names_get_a_number(client: TestClient) -> None:
+    names = ("Nubank", "nubank", "Pix", "alelo")
+    assert [add(client, name) for name in names] == ["Nubank", "nubank 2", "Pix 2", "alelo 2"]
+    assert {c["name"] for c in client.get("/api/cards").json()} == set(names)
+
+
+def test_unknown_card_is_not_found(client: TestClient) -> None:
+    for method in ("Pix", "Nubank", "Inventado"):
+        url = f"/api/cards/{method}"
+        assert client.put(url, json=card()).status_code == 404
+        assert client.put(f"{url}/active", json={"active": False}).status_code == 404
+        assert client.get(f"{url}/entries").status_code == 404
+        invoice = f"/api/invoices/{method}/2027-01"
+        assert client.put(invoice, json={"paid": True}).status_code == 404
 
 
 def test_cards_require_login(anonymous: TestClient) -> None:
     assert anonymous.get("/api/cards").status_code == 401
+    assert anonymous.post("/api/cards", json={}).status_code == 401
+    assert anonymous.put("/api/cards/Nubank", json={}).status_code == 401
+    assert anonymous.put("/api/cards/Nubank/active", json={}).status_code == 401
+    assert anonymous.get("/api/cards/Nubank/entries").status_code == 401
+    assert anonymous.put("/api/invoices/Nubank/2027-01", json={}).status_code == 401
