@@ -1,8 +1,6 @@
-from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from typing import Any
-from uuid import UUID, uuid4
 
 import pytest
 
@@ -23,23 +21,9 @@ from app.domain.summary import (
     summarize_month,
     voucher_balance,
 )
+from tests.fakes import FakeEntry
 
 DEC, JAN, FEB = date(2026, 12, 1), date(2027, 1, 1), date(2027, 2, 1)
-
-
-@dataclass
-class FakeEntry:
-    kind: EntryKind
-    amount: Decimal
-    start_month: date = DEC
-    total_months: int | None = None
-    paid_before: int = 0
-    category: str = "Outras"
-    payment_method: str | None = "Pix"
-    person: str | None = None
-    day: int = 5
-    occurred_on: date | None = None
-    id: UUID = field(default_factory=uuid4)
 
 
 def test_installments_count_only_what_is_left() -> None:

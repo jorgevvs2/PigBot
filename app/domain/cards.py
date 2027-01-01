@@ -1,4 +1,4 @@
-"""When a credit card purchase counts: in the month its invoice is due."""
+"""Credit cards, and the month in which the invoice of a purchase is due."""
 
 from datetime import date
 
@@ -6,6 +6,11 @@ from app.domain.enums import PaymentMethod
 from app.domain.months import add_months, due_date, first_day
 
 CARD_METHODS = (PaymentMethod.ITAU, PaymentMethod.MERCADO_PAGO, PaymentMethod.NUBANK)
+
+
+def is_card(method: str | None) -> bool:
+    """Whether it is a credit card. The ones created on the site are not in PaymentMethod."""
+    return method is not None and (method not in PaymentMethod or method in CARD_METHODS)
 
 
 def invoice_month(purchase: date, closing_day: int, due_day: int) -> date:
