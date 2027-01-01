@@ -1,6 +1,6 @@
 # 0002: LLM local, hospedagem, domínio e site
 
-- Status: aceita
+- Status: aceita, com as categorias, o mês da compra no cartão e o saldo do mês substituídos pela [0008](0008-redesign-e-regras-de-dinheiro.md)
 - Data: 2026-12-30
 - Substitui em parte a [0001](0001-stack-inicial.md): o site passa de Jinja2 e HTMX para uma SPA.
 

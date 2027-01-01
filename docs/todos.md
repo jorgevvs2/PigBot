@@ -10,7 +10,7 @@ Registradas em [0002](decisions/0002-llm-hospedagem-dominio-e-site.md):
 
 - [x] Onde o LLM roda: modelo local com Ollama
 - [x] Hospedagem: servidor próprio, em Docker (o Alpine Linux foi trocado pela [0006](decisions/0006-placa-de-video.md))
-- [x] Categorias: as da planilha de referência
+- [x] Categorias: as da planilha de referência (trocadas pelas do design na [0008](decisions/0008-redesign-e-regras-de-dinheiro.md))
 - [x] Parcelamento: um lançamento com N parcelas, cada uma contada no seu mês
 - [x] Site: SPA, em React, Vite e TypeScript
 - [x] Primeira versão: site e backend para aposentar a planilha; Telegram depois
@@ -37,6 +37,10 @@ Registrada em [0006](decisions/0006-placa-de-video.md):
 Registrada em [0007](decisions/0007-comprovantes-de-pix.md):
 
 - [x] Comprovantes de Pix: lidos pelo mesmo modelo, em duas leituras
+
+Registradas em [0008](decisions/0008-redesign-e-regras-de-dinheiro.md):
+
+- [x] Redesign: uma regra só para todos os meses, categorias do design e telas 19 a 43 aprovadas
 
 ## Fase 0: Fundação
 
@@ -116,6 +120,37 @@ Registrada em [0007](decisions/0007-comprovantes-de-pix.md):
 - [ ] Conferir os valores lidos com os comprovantes
 - [ ] Testar um Pix recebido e um agendado reais
 - [ ] Teste no Telegram, com a transcrição de voz carregada
+
+## Fase 9: Redesign
+
+Passo a passo no [plano](superpowers/plans/2027-01-01-redesign-do-site.md).
+
+- [x] 1. Base, decisão e cópia de segurança
+- [ ] 2. Categorias do design
+- [ ] 3. Quando a compra conta e o dinheiro que temos
+- [ ] 4. Cartões cadastráveis e faturas
+- [ ] 5. Metas com origem, conta e valor por mês
+- [ ] 6. API do mês
+- [ ] 7. API do ano
+- [ ] 8. Demonstração com os números das telas
+- [ ] 9. Cores, fontes, arte e casca
+- [ ] 10. Peças de formulário e painéis
+- [ ] 11. Porquinho
+- [ ] 12. Cartão 3D e pilha
+- [ ] 13. Início
+- [ ] 14. Novo lançamento e edição
+- [ ] 15. Limites e contas do mês
+- [ ] 16. Movimentações
+- [ ] 17. Cartões
+- [ ] 18. Metas
+- [ ] 19. Ano
+- [ ] 20. Login, vazios, erro e menu Mais
+- [ ] 21. Movimentos
+- [ ] 22. Limpeza, revisão e entrada em uso
+
+Pendências:
+
+- [ ] O bot reconhecer os cartões criados no site (hoje, só Itaú, Mercado Pago e Nubank)
 
 ## Depois
 
