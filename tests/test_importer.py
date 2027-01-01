@@ -17,7 +17,7 @@ def test_import_refuses_a_database_with_entries(db: Session) -> None:
             id=uuid4(),
             kind=EntryKind.SINGLE,
             description="Já existe",
-            category="Outros",
+            category="Outras",
             payment_method="Pix",
             amount=Decimal("1"),
             start_month=date(2027, 1, 1),

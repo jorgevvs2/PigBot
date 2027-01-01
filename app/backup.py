@@ -24,6 +24,7 @@ from app.domain.enums import (
     EntryKind,
     PaymentMethod,
     categories_for,
+    current_category,
     goal_category,
 )
 from app.domain.months import due_date, first_day, format_month
@@ -51,6 +52,8 @@ IMPORT_LOCK = 7_264_001
 LABELS = KIND_LABELS | {EntryKind.INCOME: "Receita avulsa"}
 KINDS = {label: kind for kind, label in LABELS.items()}
 HOUSE_IN_FILE = "Renovação da casa"
+# The expense category with that name in the file, before the categories of the design.
+HOUSE_EXPENSE = "Investimento para Casa"
 # The first goals already had another name in the file. The rest only lose the prefix.
 GOAL_NAMES_IN_FILE = {
     Category.GOAL_HOUSE: HOUSE_IN_FILE,
@@ -58,7 +61,7 @@ GOAL_NAMES_IN_FILE = {
     Category.GOAL_TRAVEL: "Viagem",
 }
 GOAL_ALIASES = {
-    "Investimento para Casa": Category.GOAL_HOUSE,
+    HOUSE_EXPENSE: Category.GOAL_HOUSE,
     **{name: category for category, name in GOAL_NAMES_IN_FILE.items()},
     **{category.value: category for category in GOAL_NAMES_IN_FILE},
 }
@@ -235,17 +238,13 @@ def export_backup(db: Session) -> str:
         ),
         "accounts": list(PaymentMethod),
         "limits": [
-            {"category": _expense_in_file(limit.category), "amount": number(limit.amount)}
+            {"category": limit.category, "amount": number(limit.amount)}
             for limit in db.scalars(select(CategoryLimit).order_by(CategoryLimit.category))
         ],
         "source": {"name": "Pig Bot", "modified": date.today().isoformat()},
     }
     text = json.dumps(data, ensure_ascii=False, indent=2)
     return re.sub(rf'"{mark}(\d+(?:\.\d+)?)"', r"\1", text)
-
-
-def _expense_in_file(category: str) -> str:
-    return HOUSE_IN_FILE if category == Category.HOUSE_INVESTMENT else category
 
 
 def _goal_in_file(category: str) -> str:
@@ -256,11 +255,7 @@ def _record(
     entry: Entry, paid: list[str], reimbursed: list[str], number: Callable
 ) -> dict[str, Any]:
     start = due_date(entry.start_month, entry.day)
-    category = (
-        _goal_in_file(entry.category)
-        if entry.kind in SAVING_KINDS
-        else _expense_in_file(entry.category)
-    )
+    category = _goal_in_file(entry.category) if entry.kind in SAVING_KINDS else entry.category
     record = {
         "id": entry.external_id or str(entry.id),
         "title": entry.description,
@@ -300,15 +295,18 @@ class _Translation:
     def warn(self, text: str) -> None:
         self.warnings[text] = None
 
-    def category(self, kind: EntryKind, name: str) -> str:
+    def category(self, kind: EntryKind, name: str, method: str) -> str:
         if kind in SAVING_KINDS:
             category = self.goals.get(name) or GOAL_ALIASES.get(name)
             if category is None and name == Category.SAVED_NO_GOAL:
                 category = Category.SAVED_NO_GOAL
             fallback = Category.SAVED_NO_GOAL
         else:
-            if kind in EXPENSE_KINDS and name == HOUSE_IN_FILE:
-                name = Category.HOUSE_INVESTMENT
+            if kind in EXPENSE_KINDS:
+                name = HOUSE_EXPENSE if name == HOUSE_IN_FILE else name
+                name = current_category(name, method)
+            else:
+                name = current_category(name)
             category = Category(name) if name in categories_for(kind) else None
             fallback = Category.OTHER
             if kind in INVESTMENT_KINDS and category is None:
@@ -365,7 +363,7 @@ def _translate_record(record: Record, translation: _Translation) -> Entry:
         data = EntryData(
             kind=kind,
             description=record.title,
-            category=translation.category(kind, record.category),
+            category=translation.category(kind, record.category, record.method),
             payment_method=translation.method(record.method or PaymentMethod.OTHER),
             amount=record.amount,
             start_month=first_day(record.date),
@@ -439,11 +437,13 @@ def import_backup(
             ]
     limits: dict[Category, Decimal] = {}
     for limit in file.limits:
-        name = Category.HOUSE_INVESTMENT if limit.category == HOUSE_IN_FILE else limit.category
-        if name not in EXPENSE_CATEGORIES:
+        name = HOUSE_EXPENSE if limit.category == HOUSE_IN_FILE else limit.category
+        category = current_category(name)
+        if category not in EXPENSE_CATEGORIES:
             translation.warn(f"O limite de “{name}” fica de fora: a categoria não existe aqui.")
         elif limit.amount:
-            limits[Category(name)] = limit.amount
+            # Old categories that are now one add up.
+            limits[Category(category)] = limits.get(Category(category), 0) + limit.amount
 
     if not dry_run:
         db.execute(select(func.pg_advisory_xact_lock(IMPORT_LOCK)))

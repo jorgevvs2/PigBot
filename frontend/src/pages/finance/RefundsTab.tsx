@@ -38,7 +38,7 @@ export function RefundsTab({ data, month }: TabProps) {
             className="primary"
             month={month}
             label="Compra de terceiro"
-            defaults={{ category: "Outros", third_party: true }}
+            defaults={{ category: "Outras", third_party: true }}
           />
         }
       >

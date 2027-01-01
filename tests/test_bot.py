@@ -50,6 +50,7 @@ from app.bot.handlers import (
     best_photo,
     build_dispatcher,
 )
+from app.bot.keyboards import Action, DraftButton
 from app.bot.replies import (
     CANCELLED_REPLY,
     ERROR_REPLIES,
@@ -173,7 +174,7 @@ def expense(**changes: Any) -> ParsedExpense:
     return ParsedExpense(
         **{
             "description": "Tênis",
-            "category": "Compras pessoais",
+            "category": "Outras",
             "payment_method": "Nubank",
             "amount": Decimal("100"),
             "total_months": 3,
@@ -286,7 +287,7 @@ async def test_shows_what_was_understood() -> None:
     assert message.text == (
         "Tênis\n"
         "3x de R$ 100,00 (total R$ 300,00)\n"
-        "Categoria: Compras pessoais\n"
+        "Categoria: Outras\n"
         "Pagamento: Nubank\n"
         "Compra: 29/12/2026\n"
         "1ª parcela: 10/01/2027"
@@ -333,9 +334,22 @@ async def test_asks_for_the_category_first() -> None:
     assert message.text.endswith("Qual é a categoria?")
     assert list(buttons(message)) == [*EXPENSE_CATEGORIES, "Cancelar"]
 
-    edit = edited(await tap(buttons(message)["Presentes"], drafts))
-    assert "Categoria: Presentes" in edit.text
+    edit = edited(await tap(buttons(message)["Pets"], drafts))
+    assert "Categoria: Pets" in edit.text
     assert edit.text.endswith("Como foi pago?")
+
+
+@pytest.mark.parametrize(
+    ("old", "method", "new"),
+    [("Gatas", None, "Pets"), ("Delivery", "Alelo", "Mercado"), ("Jogos", "Pix", "Lazer")],
+)
+async def test_old_category_button_still_works(old: str, method: str | None, new: str) -> None:
+    drafts = FakeDrafts(preview(category=None, payment_method=method))
+    data = DraftButton(action=Action.SET_CATEGORY, id=DRAFT, option=old).pack()
+
+    edit = edited(await tap(data, drafts))
+
+    assert f"Categoria: {new}" in edit.text
 
 
 async def test_edit_changes_category_or_payment() -> None:
@@ -518,7 +532,7 @@ RECIPIENT = "Padaria Bom Trigo Ltda"
 def pix_expense(**changes: Any) -> ParsedExpense:
     values = {
         "description": "almoço",
-        "category": "Alimentação",
+        "category": "Lazer",
         "payment_method": "Pix",
         "amount": Decimal("47.90"),
         "total_months": None,
@@ -567,7 +581,7 @@ async def test_photo_shows_the_receipt() -> None:
 
     assert message.text == (
         "🧾 Comprovante: para Padaria Bom Trigo Ltda\n\n"
-        "almoço\nR$ 47,90\nCategoria: Alimentação\nPagamento: Pix\nData: 29/12/2026"
+        "almoço\nR$ 47,90\nCategoria: Lazer\nPagamento: Pix\nData: 29/12/2026"
     )
     assert list(buttons(message)) == ["Confirmar", "Editar", "Cancelar"]
     assert receipts.calls == [(b"audio", "almoço")]
@@ -928,7 +942,7 @@ async def test_batch_asks_for_what_is_missing(store: DraftStore) -> None:
     assert list(buttons(message)) == [*EXPENSE_CATEGORIES, "Remover", "Cancelar tudo"]
     assert all(len(data.encode()) <= 64 for data in buttons(message).values())
 
-    edit = edited(await tap(buttons(message)["Presentes"], store))
+    edit = edited(await tap(buttons(message)["Pets"], store))
     assert "Como foram pagos o 2 e o 3?" in edit.text
     assert list(buttons(edit)) == [*PaymentMethod, "Cancelar tudo"]
     assert all(len(data.encode()) <= 64 for data in buttons(edit).values())

@@ -35,26 +35,14 @@ KIND_LABELS = {
 
 
 class Category(StrEnum):
-    HOUSING = "Moradia"
-    UTILITIES = "Energia e água"
-    INTERNET_PHONE = "Internet e telefone"
+    HOME = "Casa"
     GROCERIES = "Mercado"
-    FOOD = "Alimentação"
-    CATS = "Gatas"
-    DELIVERY = "Delivery"
     TRANSPORT = "Transporte"
-    HEALTH = "Saúde"
     LEISURE = "Lazer"
-    GAMES = "Jogos"
+    PETS = "Pets"
+    HEALTH = "Saúde"
     EDUCATION = "Educação"
-    SUBSCRIPTIONS = "Assinaturas"
-    PERSONAL = "Compras pessoais"
-    HOME_DECOR = "Casa e decoração"
-    GIFTS = "Presentes"
-    OTHER = "Outros"
-    HOUSE_INVESTMENT = "Investimento para Casa"
-    EMERGENCY_FUND = "Reserva de emergência"
-    TRAVEL = "Viagem"
+    OTHER = "Outras"
     SALARY = "Salário"
     GOAL_HOUSE = "Meta: Casa"
     GOAL_RESERVE = "Meta: Reserva"
@@ -74,6 +62,42 @@ EXPENSE_CATEGORIES = tuple(
     if not c.startswith(GOAL_PREFIX)
     and c not in (Category.SAVED_NO_GOAL, Category.INVESTMENTS, Category.SALARY)
 )
+
+
+# Names used before the categories of the design, which old files and buttons still carry.
+RETIRED_CATEGORIES: dict[str, Category] = {
+    "Moradia": Category.HOME,
+    "Energia e água": Category.HOME,
+    "Internet e telefone": Category.HOME,
+    "Casa e decoração": Category.HOME,
+    "Investimento para Casa": Category.HOME,
+    "Alimentação": Category.LEISURE,
+    "Delivery": Category.LEISURE,
+    "Jogos": Category.LEISURE,
+    "Assinaturas": Category.LEISURE,
+    "Viagem": Category.LEISURE,
+    "Gatas": Category.PETS,
+    "Compras pessoais": Category.OTHER,
+    "Presentes": Category.OTHER,
+    "Reserva de emergência": Category.OTHER,
+    "Outros": Category.OTHER,
+}
+# Old names that did not change. The voucher only buys food, so these move when paid with it.
+_KEPT_CATEGORIES = (
+    Category.GROCERIES,
+    Category.TRANSPORT,
+    Category.LEISURE,
+    Category.HEALTH,
+    Category.EDUCATION,
+)
+
+
+def current_category(name: str, payment_method: str | None = None) -> str:
+    """The category of today for a name of before. Give the payment method of expenses only."""
+    old = name in RETIRED_CATEGORIES or name in _KEPT_CATEGORIES
+    if old and payment_method == PaymentMethod.ALELO:
+        return Category.GROCERIES
+    return RETIRED_CATEGORIES.get(name, name)
 
 
 def goal_category(name: str, taken: Container[str]) -> str:

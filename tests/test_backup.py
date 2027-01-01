@@ -53,7 +53,7 @@ FULL = backup(
         id="planner-2",
         title="Geladeira",
         type="Parcelado",
-        category="Casa e decoração",
+        category="Casa",
         method="Itaú",
         amount=318.46,
         months=6,
@@ -65,18 +65,18 @@ FULL = backup(
         id="54f0d754-0a5f-4ce7-94bc-40c0245acc48",
         title="Sofá",
         type="Parcelado",
-        category="Outros",
+        category="Outras",
         months=10,
         totalInstallments=10,
         person="Vizinha",
         reimbursed=["2027-01"],
     ),
-    record(id="f", title="Aluguel", type="Fixo", category="Moradia", amount=500, months=13),
+    record(id="f", title="Aluguel", type="Fixo", category="Casa", amount=500, months=13),
     record(id="s", title="Salário", type="Receita fixa", category="Salário", months=360, paid=[]),
     record(id="d", title="Décimo terceiro", type="Receita avulsa", category="Salário"),
     record(id="g", title="guardado", type="Saldo inicial", category="Guardado sem meta"),
     record(id="m", title="Motor", type="Aporte", category="Motores meta", amount=0.1),
-    record(id="i", title="Tesouro", type="Aplicação", category="Outros"),
+    record(id="i", title="Tesouro", type="Aplicação", category="Outras"),
     record(id="r", title="Volta", type="Resgate", category="Investimentos"),
     goals=[
         {
@@ -170,7 +170,7 @@ def test_day_31_survives_a_short_first_month(client: TestClient) -> None:
         "id": "54f0d754-0a5f-4ce7-94bc-40c0245acc48",
         "kind": "fixed",
         "description": "Internet",
-        "category": "Outros",
+        "category": "Outras",
         "payment_method": "Pix",
         "amount": "10",
         "start_month": "2027-02",
@@ -219,10 +219,10 @@ def test_merge_warns_about_the_same_entry_under_another_id(client: TestClient) -
 
 
 def test_unknown_names_become_other_with_a_warning(client: TestClient) -> None:
-    result = send(client, backup(record(category="Pets", method="Inter"))).json()
+    result = send(client, backup(record(category="Cripto", method="Inter"))).json()
     assert len(result["warnings"]) == 2
     [item] = export(client)["records"]
-    assert (item["category"], item["method"]) == ("Outros", "Outro")
+    assert (item["category"], item["method"]) == ("Outras", "Outro")
 
 
 def test_any_number_of_goals(client: TestClient) -> None:
@@ -330,3 +330,39 @@ def test_day_of_the_purchase_survives_the_backup(client: TestClient) -> None:
 
     send(client, backup(record(method="Nubank")), replace=True)
     assert "occurredOn" not in by_id(export(client))["planner-1"]
+
+
+OLD = backup(
+    record(id="aluguel", type="Fixo", category="Moradia", months=360, paid=[]),
+    record(id="luz", category="Energia e água"),
+    record(id="casa", category="Renovação da casa"),
+    record(id="vale", category="Saúde", method="Alelo"),
+    record(id="extra", type="Receita avulsa", category="Outros", method="Alelo"),
+    record(id="fundo", type="Aplicação", category="Outros"),
+    limits=[
+        {"category": "Moradia", "amount": 1000},
+        {"category": "Energia e água", "amount": 200},
+    ],
+)
+
+
+@pytest.mark.parametrize("replace", [False, True])
+def test_importing_an_old_file_converts_categories_and_limits(
+    client: TestClient, replace: bool
+) -> None:
+    first = send(client, OLD, replace=replace).json()
+    before = export(client)
+    second = send(client, OLD, replace=replace).json()
+
+    assert first["warnings"] == second["warnings"] == []
+    assert (first["created"], second["created"], second["removed"]) == (6, 0, 0)
+    assert export(client) == before
+    assert {id_: item["category"] for id_, item in by_id(before).items()} == {
+        "aluguel": "Casa",
+        "luz": "Casa",
+        "casa": "Casa",
+        "vale": "Mercado",
+        "extra": "Outras",
+        "fundo": "Outras",
+    }
+    assert before["limits"] == [{"category": "Casa", "amount": Decimal("1200.00")}]

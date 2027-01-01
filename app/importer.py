@@ -11,7 +11,14 @@ from openpyxl import load_workbook
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.domain.enums import KIND_LABELS, SAVING_KINDS, Category, EntryKind
+from app.domain.enums import (
+    EXPENSE_KINDS,
+    KIND_LABELS,
+    SAVING_KINDS,
+    Category,
+    EntryKind,
+    current_category,
+)
 from app.domain.months import add_months
 from app.domain.summary import summarize_month, voucher_balance
 from app.persistence import repository
@@ -102,8 +109,11 @@ def _read_central(sheet: Any) -> dict[int, tuple[Entry, int, bool]]:
             kind = KINDS[label]
             if kind in SAVING_KINDS:
                 category = SAVING_ALIASES.get(category, category)
-            elif category == "Renovação da casa":
-                category = Category.HOUSE_INVESTMENT
+            else:
+                if category == "Renovação da casa":
+                    category = "Investimento para Casa"
+                paid_with = method if kind in EXPENSE_KINDS else None
+                category = current_category(category or Category.OTHER, paid_with)
             data = EntryData(
                 kind=kind,
                 description=str(description),
@@ -190,9 +200,13 @@ def import_planner(db: Session, path: Path) -> list[Check]:
         for row in range(41, 60):
             category, limit = (values[name].cell(row, column).value for column in (16, 17))
             if category and isinstance(limit, int | float) and limit > 0:
-                category = category.replace("Renovação da casa", Category.HOUSE_INVESTMENT)
-                limits[Category(category)] = money(limit)
-    db.add_all(CategoryLimit(category=c, amount=a) for c, a in limits.items())
+                category = category.replace("Renovação da casa", "Investimento para Casa")
+                limits[category] = money(limit)
+    merged: dict[Category, Decimal] = {}
+    for name, amount in limits.items():
+        category = Category(current_category(name))
+        merged[category] = merged.get(category, 0) + amount
+    db.add_all(CategoryLimit(category=c, amount=a) for c, a in merged.items())
 
     goals = values["Metas"]
     for category, name_cell, target_cell in (

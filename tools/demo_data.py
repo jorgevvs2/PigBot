@@ -83,19 +83,19 @@ def _monthly(
 ENTRIES: list[Row] = [
     _row("fixed_income", "Salário", "Salário", "6800.00", 5),
     *_monthly(
-        "Projeto freelance", "Outros", None, 12, "- 650 - 900 - 480 1200 - 750 850 - -", "income"
+        "Projeto freelance", "Outras", None, 12, "- 650 - 900 - 480 1200 - 750 850 - -", "income"
     ),
     _row("income", "13º salário", "Salário", "6100.00", 18, start_month="2026-12"),
-    _fixed("Aluguel", "Moradia", "Boleto", "1850.00", 10),
-    _fixed("Internet e celular", "Internet e telefone", "Débito", "149.90", 12),
+    _fixed("Aluguel", "Casa", "Boleto", "1850.00", 10),
+    _fixed("Internet e celular", "Casa", "Débito", "149.90", 12),
     _fixed("Academia", "Saúde", "Nubank", "119.90", 8),
-    _fixed("Streaming de filmes", "Assinaturas", "Nubank", "44.90", 8),
-    _fixed("Música", "Assinaturas", "Nubank", "23.90", 8),
+    _fixed("Streaming de filmes", "Lazer", "Nubank", "44.90", 8),
+    _fixed("Música", "Lazer", "Nubank", "23.90", 8),
     _fixed("Curso de inglês", "Educação", "Pix", "280.00", 6),
     {
         **_installment(
             "Geladeira",
-            "Casa e decoração",
+            "Casa",
             "Itaú",
             "289.90",
             11,
@@ -105,15 +105,11 @@ ENTRIES: list[Row] = [
         ),
         "paid_before": 3,
     },
-    _installment(
-        "Notebook", "Compras pessoais", "Nubank", "349.90", 8, "2026-03", 12, bought="2026-02-14"
-    ),
-    _installment(
-        "Sofá", "Casa e decoração", "Mercado Pago", "215.00", 14, "2026-08", 6, bought="2026-07-18"
-    ),
+    _installment("Notebook", "Outras", "Nubank", "349.90", 8, "2026-03", 12, bought="2026-02-14"),
+    _installment("Sofá", "Casa", "Mercado Pago", "215.00", 14, "2026-08", 6, bought="2026-07-18"),
     {
         **_installment(
-            "Celular do Bruno", "Outros", "Nubank", "189.00", 8, "2026-06", 10, bought="2026-05-09"
+            "Celular do Bruno", "Outras", "Nubank", "189.00", 8, "2026-06", 10, bought="2026-05-09"
         ),
         "person": "Bruno",
     },
@@ -121,7 +117,7 @@ ENTRIES: list[Row] = [
         **_row(
             "single",
             "Presente em grupo",
-            "Presentes",
+            "Outras",
             "140.00",
             11,
             payment_method="Itaú",
@@ -132,7 +128,7 @@ ENTRIES: list[Row] = [
     },
     *_monthly(
         "Conta de luz",
-        "Energia e água",
+        "Casa",
         "Boleto",
         15,
         "182.40 176.10 168.75 151.20 139.80 132.45 128.90 134.60 147.30 158.20 165 178",
@@ -153,14 +149,14 @@ ENTRIES: list[Row] = [
     ),
     *_monthly(
         "Almoços",
-        "Alimentação",
+        "Mercado",
         "Alelo",
         14,
         "168 154.50 176.20 149.90 181.40 163.30 158.70 172.60 166.10 142.80 - -",
     ),
     *_monthly(
         "Pizza de sexta",
-        "Delivery",
+        "Lazer",
         "Nubank",
         8,
         "72.90 - 68.50 81.90 - 74.90 89.80 65.90 - 78.90 - -",
@@ -175,18 +171,18 @@ ENTRIES: list[Row] = [
     ),
     *_monthly(
         "Ração e areia",
-        "Gatas",
+        "Pets",
         "Pix",
         11,
         "164.90 164.90 172.50 172.50 169 178.90 178.90 181 181 184.50 185 185",
     ),
     *_monthly("Cinema", "Lazer", "Nubank", 8, "64 - 58 - 72 - 60 - 66 62 - -", bought=17),
     *_monthly("Farmácia", "Saúde", "Pix", 4, "- 48.70 - 86.20 32.90 - 54.30 - 41.80 63.40 - -"),
-    *_monthly("Vacina das gatas", "Gatas", "Pix", 21, "- - - 240 - - - - - 260 - -"),
-    *_monthly("Jogo novo", "Jogos", "Nubank", 8, "- 129.90 - - - 89.90 - - - - 149.90 -", bought=9),
+    *_monthly("Vacina das gatas", "Pets", "Pix", 21, "- - - 240 - - - - - 260 - -"),
+    *_monthly("Jogo novo", "Lazer", "Nubank", 8, "- 129.90 - - - 89.90 - - - - 149.90 -", bought=9),
     *_monthly("Show", "Lazer", "Itaú", 11, "- - - - 180 - - - - 210 - -", bought=19),
-    *_monthly("Presentes de Natal", "Presentes", "Pix", 11, "- - - - - - - - - - - 650"),
-    *_monthly("Passagens", "Viagem", "Itaú", 11, "- - - - - - 780 - - - - -", bought=18),
+    *_monthly("Presentes de Natal", "Outras", "Pix", 11, "- - - - - - - - - - - 650"),
+    *_monthly("Passagens", "Lazer", "Itaú", 11, "- - - - - - 780 - - - - -", bought=18),
     _row("opening_balance", "Reserva que já existia", "Meta: Reserva", "4500.00", 1),
     _row("opening_balance", "Poupança antiga", "Guardado sem meta", "800.00", 1),
     *_monthly(
@@ -243,11 +239,9 @@ GOALS = {"Casa": "40000.00", "Reserva": "8000.00", "Viagem": "3500.00"}
 CARDS = {"Nubank": (1, 8), "Itaú": (4, 11), "Mercado Pago": (7, 14)}
 LIMITS = {
     "Mercado": "700.00",
-    "Alimentação": "200.00",
-    "Lazer": "250.00",
+    "Lazer": "570.00",
     "Transporte": "250.00",
-    "Gatas": "300.00",
-    "Delivery": "120.00",
+    "Pets": "300.00",
 }
 INITIAL_INVESTMENT = "6200.00"
 VOUCHER = {

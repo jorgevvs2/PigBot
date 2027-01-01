@@ -173,9 +173,9 @@ def test_redelivered_message_after_confirming_does_not_duplicate(
 
 def test_redelivered_message_keeps_the_edit(store: DraftStore, db: Session) -> None:
     store.create(DRAFT, USER, expense())
-    store.set_category(DRAFT, USER, Category.GIFTS)
+    store.set_category(DRAFT, USER, Category.PETS)
 
-    assert store.create(DRAFT, USER, expense()).expense.category is Category.GIFTS
+    assert store.create(DRAFT, USER, expense()).expense.category is Category.PETS
     assert count(db, ExpenseDraft) == 1
 
 
@@ -266,9 +266,9 @@ def test_deleted_entry_frees_the_receipt(store: DraftStore, db: Session) -> None
 
 def test_redelivered_receipt(store: DraftStore, db: Session) -> None:
     store.create(DRAFT, USER, expense(), PIX_ID)
-    store.set_category(DRAFT, USER, Category.GIFTS)
+    store.set_category(DRAFT, USER, Category.PETS)
     again = store.create(DRAFT, USER, expense(), PIX_ID)
-    assert again.expense.category is Category.GIFTS
+    assert again.expense.category is Category.PETS
 
     store.confirm(DRAFT, USER)
     with pytest.raises(AlreadyRegistered):
@@ -397,10 +397,10 @@ def test_simultaneous_batch_confirmations_save_once(store: DraftStore, db: Sessi
 def test_redelivered_batch_keeps_edits_and_removals(store: DraftStore) -> None:
     store.create_batch(DRAFT, USER, BATCH)
     store.cancel(item_id(DRAFT, 0), USER)
-    store.set_category(item_id(DRAFT, 2), USER, Category.GIFTS)
+    store.set_category(item_id(DRAFT, 2), USER, Category.PETS)
 
     [left] = store.create_batch(DRAFT, USER, BATCH)
-    assert (left.expense.category, left.batch_id) == (Category.GIFTS, DRAFT)
+    assert (left.expense.category, left.batch_id) == (Category.PETS, DRAFT)
 
 
 @pytest.mark.parametrize(

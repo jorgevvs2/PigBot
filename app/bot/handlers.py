@@ -63,7 +63,7 @@ from app.bot.replies import (
     summary,
     unsupported,
 )
-from app.domain.enums import Category, PaymentMethod
+from app.domain.enums import RETIRED_CATEGORIES, Category, PaymentMethod, current_category
 from app.parsing.interpreter import Interpreter
 from app.parsing.ollama import LLMUnavailable
 from app.parsing.receipt import ReceiptError, ReceiptReader, check_caption
@@ -300,7 +300,11 @@ def handle_tap(drafts: DraftStore, button: DraftButton, user_id: int) -> Screen:
             drafts.cancel(id, user_id)
             return left_in_batch(drafts, batch_id, user_id)
         case Action.SET_CATEGORY:
-            category = Category(button.option or "")
+            option = button.option or ""
+            if option in RETIRED_CATEGORIES:  # A button sent before the categories changed.
+                method = drafts.get(id, user_id).expense.payment_method
+                option = current_category(option, method)
+            category = Category(option)
             return screen_of(drafts, drafts.set_category(id, user_id, category), user_id)
         case Action.SET_PAYMENT:
             method = PaymentMethod(button.option or "")
