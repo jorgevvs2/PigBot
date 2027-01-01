@@ -18,7 +18,7 @@ O site vai ganhar um visual novo, desenhado no Figma, nas telas 01 a 43. O pacot
 
 | Ponto | Adotado |
 |---|---|
-| Destino das 19 categorias | Tabela de categorias abaixo. Além das 6, ficam **Educação** (está na tela 16) e **Outras** (o Figma tem a cor "Categoria/Outras") |
+| Destino das categorias atuais | Tabela de categorias abaixo. Além das 6, ficam **Educação** (está na tela 16) e **Outras** (o Figma tem a cor "Categoria/Outras") |
 | Ícones de Educação e Outras | Não estão em `assets/icones/`. Educação: exportar do Figma (tela 16, `65:6881`). Outras: `pontos.svg` até a Sâmylla indicar outro |
 | "Novo lançamento" não tem data, número de parcelas nem dia do fixo | Acrescentar "Quando foi?" e, conforme o tipo, "Em quantas vezes?" e "Quantas já foram pagas?", no estilo dos outros campos. Em parcelado, o valor é o de cada parcela, como hoje |
 | Não há tela para cadastrar salário | Mesmo painel, com título "Adicionar salário" e os campos valor, nome e dia. Abre pelo Início vazio e pela aba Receitas |
@@ -52,12 +52,14 @@ Qualquer uma delas paga com **Alelo** vira Mercado: no design, o vale só serve 
 `sobra do mês anterior + salário que já caiu + dinheiro extra − guardado em metas − gastos do mês`
 
 - A sobra passa para o mês seguinte. A linha do tempo começa no primeiro mês com algo que conta, com sobra zero.
-- Receita conta quando a data dela chega, sem confirmação. Antes disso, o salário aparece como "a cair". Em mês futuro conta tudo, como previsão, e a sobra que ele recebe é a do mês atual com os salários que faltam.
+- Receita conta quando a data dela chega, sem confirmação. Antes disso, o salário aparece como "a cair". Em mês futuro conta tudo, como previsão. Cada mês futuro começa com o saldo previsto do mês anterior; o primeiro deles recebe a sobra do mês atual com o que falta cair.
 - Compra no cartão conta no mês da compra, não no vencimento da fatura. No parcelado, cada parcela conta uma vez, mantendo a mesma distância entre a compra e a primeira fatura. Sem a data da compra, vale o mês da fatura.
+- Essa distância, em meses, vale para todo gasto no cartão, inclusive o fixo, e nunca é negativa: uma compra não conta depois da fatura dela.
+- Confirmações e reembolsos continuam gravados pelo mês da fatura, não pelo mês em que a compra conta.
 - Todo gasto do mês desconta desde o dia 1, pago ou não.
 - O guardado é aporte mais aplicação, menos resgate, só os confirmados. Saldo inicial e rendimento não mexem no dinheiro do mês. Guardar com origem "Dinheiro acumulado" não diminui o valor.
 - Compra para outra pessoa não sai do dinheiro que temos. Ela entra em "Para receber".
-- O Alelo fica fora desta conta. O crédito entra sozinho no dia dele, a sobra passa para o mês seguinte e toda compra desconta na hora.
+- O Alelo fica fora desta conta. O crédito entra sozinho no dia dele, e o valor ajustado para um mês continua valendo. A sobra passa para o mês seguinte e toda compra desconta na hora.
 
 ## Consequências
 
