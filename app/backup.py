@@ -44,6 +44,8 @@ from app.web.schemas import AmountOrZero, EntryData, Month, ShortText
 
 FORMAT = "samyllab-finance-v1"
 MAX_BYTES = 2_000_000
+# Marks a file whose categories are already the ones of the design.
+CATEGORY_SET = "design"
 # The format always has a duration; its maximum stands for entries that never end.
 NO_END = 360
 # Any fixed number: imports hold this database lock, so they run one at a time.
@@ -125,6 +127,7 @@ class Source(BaseModel):
 
 class BackupFile(BaseModel):
     format: Literal["samyllab-finance-v1"]
+    categorySet: str | None = None  # Only in our files.
     records: Annotated[list[Record], Field(max_length=3000)]
     goals: Annotated[list[GoalRecord], Field(max_length=100)]
     alelo: Alelo | None = None
@@ -205,6 +208,7 @@ def export_backup(db: Session) -> str:
     credits = list(db.scalars(select(VoucherCreditRow).order_by(VoucherCreditRow.month)))
     data = {
         "format": FORMAT,
+        "categorySet": CATEGORY_SET,
         "records": records,
         "goals": [
             {
@@ -291,6 +295,8 @@ class _Translation:
 
     goals: dict[str, str] = field(default_factory=dict)
     warnings: dict[str, None] = field(default_factory=dict)  # Ordered and without repetition.
+    # Old files get the voucher rule. In newer ones, the person chose the category.
+    voucher_rule: bool = True
 
     def warn(self, text: str) -> None:
         self.warnings[text] = None
@@ -304,7 +310,7 @@ class _Translation:
         else:
             if kind in EXPENSE_KINDS:
                 name = HOUSE_EXPENSE if name == HOUSE_IN_FILE else name
-                name = current_category(name, method)
+                name = current_category(name, method if self.voucher_rule else None)
             else:
                 name = current_category(name)
             category = Category(name) if name in categories_for(kind) else None
@@ -410,7 +416,7 @@ def import_backup(
     Replacing leaves only what is in the file. Otherwise, records with the same id are updated,
     new ones are added and the rest stays as it is.
     """
-    translation = _Translation()
+    translation = _Translation(voucher_rule=file.categorySet != CATEGORY_SET)
     goals = _translate_goals(file.goals, translation)
     if not replace:
         for category in db.scalars(select(Goal.category)):

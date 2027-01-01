@@ -147,6 +147,15 @@ def _read_checkboxes(sheet: Any) -> set[tuple[int, date]]:
     return ticked
 
 
+def _merge_limits(limits: dict[str, Decimal]) -> dict[Category, Decimal]:
+    """By the category of today. Old categories that are now one add up."""
+    merged: dict[Category, Decimal] = {}
+    for name, amount in limits.items():
+        category = Category(current_category(name))
+        merged[category] = merged.get(category, 0) + amount
+    return merged
+
+
 def import_planner(db: Session, path: Path) -> list[Check]:
     """Load everything into the session. The caller decides whether to commit."""
     if db.scalar(select(func.count()).select_from(Entry)):
@@ -202,11 +211,7 @@ def import_planner(db: Session, path: Path) -> list[Check]:
             if category and isinstance(limit, int | float) and limit > 0:
                 category = category.replace("Renovação da casa", "Investimento para Casa")
                 limits[category] = money(limit)
-    merged: dict[Category, Decimal] = {}
-    for name, amount in limits.items():
-        category = Category(current_category(name))
-        merged[category] = merged.get(category, 0) + amount
-    db.add_all(CategoryLimit(category=c, amount=a) for c, a in merged.items())
+    db.add_all(CategoryLimit(category=c, amount=a) for c, a in _merge_limits(limits).items())
 
     goals = values["Metas"]
     for category, name_cell, target_cell in (

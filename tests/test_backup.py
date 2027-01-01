@@ -366,3 +366,50 @@ def test_importing_an_old_file_converts_categories_and_limits(
         "fundo": "Outras",
     }
     assert before["limits"] == [{"category": "Casa", "amount": Decimal("1200.00")}]
+
+
+def test_own_export_keeps_what_was_paid_with_the_voucher(client: TestClient) -> None:
+    for number, category in enumerate(("Lazer", "Transporte", "Saúde", "Educação")):
+        entry = {
+            "id": f"54f0d754-0a5f-4ce7-94bc-40c0245acc4{number}",
+            "kind": "single",
+            "description": category,
+            "category": category,
+            "payment_method": "Alelo",
+            "amount": "10",
+            "start_month": "2027-01",
+            "day": 5,
+        }
+        assert client.post("/api/entries", json=entry).status_code == 201
+    content = client.get("/api/backup").content
+
+    for _ in range(2):
+        response = client.post("/api/backup?dry_run=false&replace=false", content=content)
+        assert (response.json()["created"], response.json()["warnings"]) == (0, [])
+    client.post("/api/backup?dry_run=false&replace=true", content=content)
+
+    entries = client.get("/api/entries").json()
+    assert {e["description"]: e["category"] for e in entries} == {
+        name: name for name in ("Lazer", "Transporte", "Saúde", "Educação")
+    }
+    again = client.post("/api/backup?dry_run=false", content=content).json()
+    assert again["created"] == 0
+
+
+@pytest.mark.parametrize(
+    ("marker", "expected"),
+    [({}, ("Mercado", "Mercado")), ({"categorySet": "design"}, ("Lazer", "Lazer"))],
+)
+def test_the_voucher_rule_is_only_for_old_files(
+    client: TestClient, marker: dict[str, str], expected: tuple[str, str]
+) -> None:
+    file = backup(
+        record(id="a", category="Lazer", method="Alelo"),
+        record(id="b", category="Delivery", method="Alelo"),
+        **marker,
+    )
+
+    send(client, file)
+
+    records = by_id(export(client))
+    assert (records["a"]["category"], records["b"]["category"]) == expected
