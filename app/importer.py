@@ -114,7 +114,8 @@ def _read_central(sheet: Any) -> dict[int, tuple[Entry, int, bool]]:
                 if category == "Renovação da casa":
                     category = "Investimento para Casa"
                 paid_with = method if kind in EXPENSE_KINDS else None
-                category = current_category(category or Category.OTHER, paid_with)
+                # The name of before, so that a purchase with the voucher is converted too.
+                category = current_category(category or "Outros", paid_with)
             data = EntryData(
                 kind=kind,
                 description=str(description),

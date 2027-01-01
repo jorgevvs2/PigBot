@@ -368,6 +368,30 @@ def test_importing_an_old_file_converts_categories_and_limits(
     assert before["limits"] == [{"category": "Casa", "amount": Decimal("1200.00")}]
 
 
+def test_repeated_limit_of_an_old_category_keeps_the_last_amount(client: TestClient) -> None:
+    amounts = (("Moradia", 1000), ("Energia e água", 200), ("Moradia", 900), ("Moradia", 0))
+    limits = [{"category": name, "amount": amount} for name, amount in amounts]
+
+    send(client, backup(limits=limits))
+
+    assert export(client)["limits"] == [{"category": "Casa", "amount": Decimal("1100.00")}]
+
+
+def test_old_file_warns_before_replacing_a_limit_that_joins_categories(client: TestClient) -> None:
+    for category in ("Casa", "Mercado", "Pets"):
+        client.put(f"/api/limits/{category}", json={"amount": "1200"})
+    names = ("Moradia", "Mercado", "Gatas", "Delivery")
+    old = backup(limits=[{"category": name, "amount": 1000} for name in names])
+    warning = "O limite de “Casa” reúne categorias antigas e é trocado pelo do arquivo."
+
+    assert send(client, old, dry_run=True, replace=True).json()["warnings"] == []
+    assert send(client, old | {"categorySet": "design"}, dry_run=True).json()["warnings"] == []
+    assert send(client, old, dry_run=True).json()["warnings"] == [warning]
+    assert send(client, old).json()["warnings"] == [warning]
+    # The same file again changes nothing, so there is nothing to warn about.
+    assert send(client, old).json()["warnings"] == []
+
+
 def test_own_export_keeps_what_was_paid_with_the_voucher(client: TestClient) -> None:
     for number, category in enumerate(("Lazer", "Transporte", "Saúde", "Educação")):
         entry = {

@@ -1,3 +1,4 @@
+from collections import Counter
 from collections.abc import Container
 from enum import StrEnum
 
@@ -89,6 +90,13 @@ _KEPT_CATEGORIES = (
     Category.LEISURE,
     Category.HEALTH,
     Category.EDUCATION,
+)
+
+# The ones that join several names of before.
+JOINED_CATEGORIES = frozenset(
+    category
+    for category, names in Counter([*RETIRED_CATEGORIES.values(), *_KEPT_CATEGORIES]).items()
+    if names > 1
 )
 
 

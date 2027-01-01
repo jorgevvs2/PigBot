@@ -18,6 +18,7 @@ from app.domain.enums import (
     EXPENSE_KINDS,
     GOAL_PREFIX,
     INVESTMENT_KINDS,
+    JOINED_CATEGORIES,
     KIND_LABELS,
     SAVING_KINDS,
     Category,
@@ -445,21 +446,32 @@ def import_backup(
                 for month in set(months)
                 if occurrence_offset(entry, month) is not None
             ]
-    limits: dict[Category, Decimal] = {}
+    amounts: dict[str, Decimal] = {}
     for limit in file.limits:
         name = HOUSE_EXPENSE if limit.category == HOUSE_IN_FILE else limit.category
-        category = current_category(name)
-        if category not in EXPENSE_CATEGORIES:
+        if current_category(name) not in EXPENSE_CATEGORIES:
             translation.warn(f"O limite de “{name}” fica de fora: a categoria não existe aqui.")
         elif limit.amount:
-            # Old categories that are now one add up.
-            limits[Category(category)] = limits.get(Category(category), 0) + limit.amount
+            amounts[name] = limit.amount
+    limits: dict[Category, Decimal] = {}
+    for name, amount in amounts.items():
+        # Old categories that are now one add up.
+        category = Category(current_category(name))
+        limits[category] = limits.get(category, 0) + amount
 
     if not dry_run:
         db.execute(select(func.pg_advisory_xact_lock(IMPORT_LOCK)))
     current = {entry.id: entry for entry in repository.load_entries(db)}
     untouched = {_signature(entry) for id_, entry in current.items() if id_ not in entries}
     if not replace:
+        if file.categorySet != CATEGORY_SET:
+            for limit in db.scalars(select(CategoryLimit).order_by(CategoryLimit.category)):
+                new = limits.get(limit.category, limit.amount)
+                if limit.category in JOINED_CATEGORIES and new != limit.amount:
+                    translation.warn(
+                        f"O limite de “{limit.category}” reúne categorias antigas "
+                        "e é trocado pelo do arquivo."
+                    )
         _settle_pix_ids(entries, current, translation)
         for id_, entry in entries.items():
             # Files from before this date existed do not erase it.

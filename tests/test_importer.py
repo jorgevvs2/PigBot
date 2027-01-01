@@ -45,6 +45,7 @@ def test_central_rows_get_the_categories_of_the_design() -> None:
         ("Fixo", "Energia e água", "Boleto", "Casa"),
         ("Gasto único", "Renovação da casa", "Pix", "Casa"),
         ("Gasto único", None, "Pix", "Outras"),
+        ("Gasto único", None, "Alelo", "Mercado"),
         ("Receita", "Outros", "Alelo", "Outras"),
         ("Receita fixa", "Salário", "Pix", "Salário"),
         ("Aporte", "Viagem", "Pix", "Meta: Viagem"),
