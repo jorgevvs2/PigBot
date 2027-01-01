@@ -1,12 +1,20 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router";
-import { isExpense, isIncome, KIND_LABELS, useGet, type Entry, type Occurrence } from "../../api";
+import {
+  isExpense,
+  isIncome,
+  KIND_LABELS,
+  latestFirst,
+  useGet,
+  type Entry,
+  type Occurrence,
+} from "../../api";
 import { AddEntry } from "../../components/AddEntry";
 import { EntryDialog } from "../../components/EntryDialog";
 import { EntryList } from "../../components/EntryList";
 import { LoadError } from "../../components/LoadError";
 import { Empty, Meter, Panel } from "../../components/Panel";
-import { formatMoney, monthAndYear, sumMoney } from "../../format";
+import { formatMoney, monthAndYear, sumMoney, today } from "../../format";
 import type { TabProps } from "../FinancePage";
 
 const ALL = "Todos";
@@ -14,6 +22,8 @@ const EXPENSES = "Despesas";
 const INCOMES = "Receitas";
 const CONFIRMED = "Confirmado";
 const PENDING = "Pendente";
+const BY_DATE = "Lançamento";
+const BY_DUE_DATE = "Vencimento";
 
 export function LedgerTab(props: TabProps) {
   // Opening the section through a link starts with the filters of that link.
@@ -44,6 +54,7 @@ function Ledger({ data, month, ...initial }: TabProps & { payment: string; state
   const [payment, setPayment] = useState(initial.payment);
   const [category, setCategory] = useState(ALL);
   const [state, setState] = useState(initial.state);
+  const [order, setOrder] = useState(BY_DATE);
 
   // Money saved before the first month is shown with the goals.
   const all = data.occurrences.filter((o) => o.kind !== "opening_balance");
@@ -100,6 +111,13 @@ function Ledger({ data, month, ...initial }: TabProps & { payment: string; state
           options={[CONFIRMED, PENDING]}
           onChange={setState}
         />
+        <label>
+          Ordenar por
+          <select value={order} onChange={(e) => setOrder(e.target.value)}>
+            <option>{BY_DATE}</option>
+            <option>{BY_DUE_DATE}</option>
+          </select>
+        </label>
       </div>
       {visible.length === 0 ? (
         <Empty>
@@ -109,7 +127,17 @@ function Ledger({ data, month, ...initial }: TabProps & { payment: string; state
         </Empty>
       ) : (
         <>
-          <EntryList occurrences={visible} month={month} />
+          {order === BY_DATE && (
+            <p className="hint">
+              Os mais recentes primeiro. No fim, os que ainda vão acontecer e as compras no cartão
+              sem a data do lançamento.
+            </p>
+          )}
+          <EntryList
+            // They already come in the order of their due dates.
+            occurrences={order === BY_DATE ? latestFirst(visible, today()) : visible}
+            month={month}
+          />
           <p className="totals">
             <span>{visible.length === 1 ? "1 lançamento" : `${visible.length} lançamentos`}</span>
             <span>

@@ -1171,12 +1171,17 @@ main {
 .when {
   color: var(--muted);
   font-size: 0.8rem;
+  text-align: right;
   white-space: nowrap;
+}
+
+.when small {
+  display: block;
 }
 
 .ledger-filters {
   display: grid;
-  grid-template-columns: 1.6fr repeat(4, minmax(0, 1fr));
+  grid-template-columns: 1.4fr repeat(5, minmax(0, 1fr));
   align-items: end;
   gap: 0.6rem;
   margin-bottom: 0.8rem;
@@ -1670,8 +1675,31 @@ form {
     gap: 0.6rem;
   }
 
+  .rows li {
+    row-gap: 0;
+  }
+
+  .rows li > input,
+  .rows .amount {
+    grid-row: 1 / 3;
+  }
+
+  .rows .amount {
+    grid-column: 3;
+  }
+
   .rows .when {
-    display: none;
+    grid-area: 2 / 2;
+    padding-bottom: 0.5rem;
+    text-align: left;
+  }
+
+  .when small {
+    display: inline;
+  }
+
+  .when small:not(:first-child)::before {
+    content: "· ";
   }
 
   .calendar button {

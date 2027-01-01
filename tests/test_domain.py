@@ -1,13 +1,14 @@
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 
 from app.domain.enums import EntryKind, goal_category
 from app.domain.months import add_months, due_date, parse_month
-from app.domain.schedule import installment_number, last_month, occurrence_offset
+from app.domain.schedule import installment_number, last_month, occurrence_date, occurrence_offset
 from app.domain.summary import (
     VoucherCredit,
     VoucherRules,
@@ -31,6 +32,7 @@ class FakeEntry:
     payment_method: str | None = "Pix"
     person: str | None = None
     day: int = 5
+    occurred_on: date | None = None
     id: UUID = field(default_factory=uuid4)
 
 
@@ -42,6 +44,39 @@ def test_installments_count_only_what_is_left() -> None:
     assert last_month(phone) == date(2027, 6, 1)
     assert installment_number(phone, date(2027, 6, 1)) == 12
     assert occurrence_offset(phone, date(2027, 7, 1)) is None
+
+
+@pytest.mark.parametrize(
+    ("changes", "expected"),
+    [
+        ({"occurred_on": date(2026, 12, 20), "payment_method": "Nubank"}, date(2026, 12, 20)),
+        # Only the invoice is known.
+        ({"payment_method": "Nubank"}, None),
+        ({"payment_method": "Pix"}, date(2027, 2, 5)),
+        ({"kind": EntryKind.INCOME, "payment_method": "Nubank"}, date(2027, 2, 5)),
+        # Bought once, and repeated in every invoice.
+        (
+            {
+                "kind": EntryKind.INSTALLMENT,
+                "start_month": DEC,
+                "total_months": 9,
+                "paid_before": 1,
+            },
+            date(2026, 11, 5),
+        ),
+        # Happens again every month.
+        (
+            {"kind": EntryKind.FIXED, "start_month": DEC, "payment_method": "Nubank"},
+            date(2027, 2, 5),
+        ),
+    ],
+)
+def test_date_an_entry_happened(changes: dict[str, Any], expected: date | None) -> None:
+    entry = FakeEntry(
+        **{"kind": EntryKind.SINGLE, "amount": Decimal("10"), "start_month": FEB, **changes}
+    )
+
+    assert occurrence_date(entry, FEB) == expected
 
 
 def test_fixed_entry_without_duration_never_ends() -> None:

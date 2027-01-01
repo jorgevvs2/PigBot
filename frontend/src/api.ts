@@ -50,6 +50,8 @@ export interface EntryData {
   total_months: number | null;
   paid_before: number;
   person: string | null;
+  /** When it happened, if it is known and not the due date. */
+  occurred_on: string | null;
 }
 
 export interface Entry extends EntryData {
@@ -66,11 +68,29 @@ export interface Occurrence {
   payment_method: string | null;
   amount: string;
   due_date: string;
+  /** Null for a card purchase of which only the invoice is known. */
+  occurred_on: string | null;
   installment: number | null;
   total_months: number | null;
   person: string | null;
   settled: boolean;
   reimbursed: boolean;
+  created_at: string;
+}
+
+/**
+ * The last ones to happen come first. At the end, those still to happen and the card purchases of
+ * which only the invoice is known.
+ */
+export function latestFirst(occurrences: Occurrence[], today: string): Occurrence[] {
+  const happened = (o: Occurrence) => o.occurred_on !== null && o.occurred_on <= today;
+  const date = (o: Occurrence) => o.occurred_on ?? o.due_date;
+  return [...occurrences].sort(
+    (a, b) =>
+      Number(happened(b)) - Number(happened(a)) ||
+      date(b).localeCompare(date(a)) ||
+      Date.parse(b.created_at) - Date.parse(a.created_at),
+  );
 }
 
 export interface Summary {

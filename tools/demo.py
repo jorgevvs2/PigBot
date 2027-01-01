@@ -32,6 +32,10 @@ from tools.scratch_database import scratch_database
 MONTHS = [f"{TODAY.year}-{number:02}" for number in range(1, 13)]
 
 
+def _day_registered(entry: dict[str, Any]) -> str:
+    return entry.get("occurred_on") or f"{entry['start_month']}-{entry['day']:02}"
+
+
 def seed(client: TestClient) -> None:
     def send(method: str, path: str, body: Any) -> None:
         response = client.request(method, f"/api/{path}", json=body)
@@ -40,7 +44,7 @@ def seed(client: TestClient) -> None:
 
     for name, target in GOALS.items():
         send("PUT", f"goals/Meta: {name}", {"name": name, "target": target})
-    for number, entry in enumerate(ENTRIES):
+    for number, entry in enumerate(sorted(ENTRIES, key=_day_registered)):
         send("POST", "entries", {"id": str(uuid5(NAMESPACE_URL, f"pigbot-demo-{number}")), **entry})
     for method, (closing_day, due_day) in CARDS.items():
         send("PUT", f"cards/{method}", {"closing_day": closing_day, "due_day": due_day})

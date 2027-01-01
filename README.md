@@ -67,7 +67,7 @@ Também dá para mandar até 8 gastos de uma vez, como "gasolina 120, pedágio 1
 - O que não foi entendido vem em um aviso separado. Se o bot não conseguir separar os valores com segurança, ele recusa a mensagem toda.
 
 - **Editar** troca a categoria ou o pagamento. Para corrigir valor, data ou descrição, cancele e envie de novo.
-- **Cartão:** a compra conta no mês em que a fatura vence. Compra no dia do fechamento vai para a fatura seguinte.
+- **Cartão:** a compra conta no mês em que a fatura vence. Compra no dia do fechamento vai para a fatura seguinte. O site mostra as duas datas, a da compra e a do vencimento.
 - **Pago ou pendente:** Pix, débito, dinheiro, transferência e Alelo entram como pagos. Cartão, boleto e "Outro" entram como pendentes, e o pagamento é confirmado no site.
 - Um gasto sem resposta não entra em nenhuma conta e é apagado depois de 30 dias.
 

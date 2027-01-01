@@ -317,3 +317,16 @@ def test_pix_id_of_another_entry(client: TestClient) -> None:
     records = by_id(export(client))
     assert records["planner-1"]["pixId"] == PIX_ID
     assert "pixId" not in records["outro"]
+
+
+def test_day_of_the_purchase_survives_the_backup(client: TestClient) -> None:
+    bought = record(method="Nubank", occurredOn="2026-12-20")
+    send(client, backup(bought))
+    assert by_id(export(client))["planner-1"]["occurredOn"] == "2026-12-20"
+
+    # A file from before this date existed does not erase it.
+    send(client, backup(record(method="Nubank")))
+    assert by_id(export(client))["planner-1"]["occurredOn"] == "2026-12-20"
+
+    send(client, backup(record(method="Nubank")), replace=True)
+    assert "occurredOn" not in by_id(export(client))["planner-1"]

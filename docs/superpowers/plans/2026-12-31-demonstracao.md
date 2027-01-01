@@ -23,4 +23,4 @@ Arquivos: `frontend/src/demo.ts`, `demo.test.ts`, `api.ts`, `format.ts`, `main.t
 Arquivos: `.github/workflows/pages.yml`, `.github/workflows/ci.yml`, `README.md` e `docs/todos.md`.
 
 - [x] Workflow de publicação, com actions fixadas por SHA, e compilação da demonstração também nos PRs.
-- [ ] Ativar o Pages no repositório e conferir o endereço publicado.
+- [x] Ativar o Pages no repositório e conferir o endereço publicado.

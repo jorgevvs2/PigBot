@@ -3,6 +3,8 @@
 from datetime import date
 from typing import Any
 
+from app.domain.months import add_months
+
 # The site shows this same day as today: see DEMO_TODAY in frontend/src/demo.ts.
 TODAY = date(2026, 10, 15)
 PERSON_NAME = "Marina"
@@ -27,7 +29,14 @@ def _fixed(description: str, category: str, method: str, amount: str, day: int) 
 
 
 def _installment(
-    description: str, category: str, method: str, amount: str, day: int, start: str, total: int
+    description: str,
+    category: str,
+    method: str,
+    amount: str,
+    day: int,
+    start: str,
+    total: int,
+    bought: str,
 ) -> Row:
     return _row(
         "installment",
@@ -38,6 +47,7 @@ def _installment(
         payment_method=method,
         start_month=start,
         total_months=total,
+        occurred_on=bought,
     )
 
 
@@ -48,8 +58,12 @@ def _monthly(
     day: int,
     amounts: str,
     kind: str = "single",
+    bought: int | None = None,
 ) -> list[Row]:
-    """One entry for each month, from January. A dash skips the month."""
+    """One entry for each month, from January. A dash skips the month.
+
+    Of a card purchase, day is when the invoice is due, and bought is a day of the month before.
+    """
     return [
         _row(
             kind,
@@ -59,6 +73,7 @@ def _monthly(
             day,
             payment_method=method,
             start_month=f"2026-{n:02}",
+            occurred_on=bought and str(add_months(date(2026, n, 1), -1).replace(day=bought)),
         )
         for n, amount in enumerate(amounts.split(), start=1)
         if amount != "-"
@@ -78,17 +93,40 @@ ENTRIES: list[Row] = [
     _fixed("Música", "Assinaturas", "Nubank", "23.90", 8),
     _fixed("Curso de inglês", "Educação", "Pix", "280.00", 6),
     {
-        **_installment("Geladeira", "Casa e decoração", "Itaú", "289.90", 11, "2026-01", 12),
+        **_installment(
+            "Geladeira",
+            "Casa e decoração",
+            "Itaú",
+            "289.90",
+            11,
+            "2026-01",
+            12,
+            bought="2025-09-20",
+        ),
         "paid_before": 3,
     },
-    _installment("Notebook", "Compras pessoais", "Nubank", "349.90", 8, "2026-03", 12),
-    _installment("Sofá", "Casa e decoração", "Mercado Pago", "215.00", 14, "2026-08", 6),
+    _installment(
+        "Notebook", "Compras pessoais", "Nubank", "349.90", 8, "2026-03", 12, bought="2026-02-14"
+    ),
+    _installment(
+        "Sofá", "Casa e decoração", "Mercado Pago", "215.00", 14, "2026-08", 6, bought="2026-07-18"
+    ),
     {
-        **_installment("Celular do Bruno", "Outros", "Nubank", "189.00", 8, "2026-06", 10),
+        **_installment(
+            "Celular do Bruno", "Outros", "Nubank", "189.00", 8, "2026-06", 10, bought="2026-05-09"
+        ),
         "person": "Bruno",
     },
     {
-        **_row("single", "Presente em grupo", "Presentes", "140.00", 11, payment_method="Itaú"),
+        **_row(
+            "single",
+            "Presente em grupo",
+            "Presentes",
+            "140.00",
+            11,
+            payment_method="Itaú",
+            occurred_on="2026-09-26",
+        ),
         "start_month": "2026-10",
         "person": "Carla",
     },
@@ -126,6 +164,7 @@ ENTRIES: list[Row] = [
         "Nubank",
         8,
         "72.90 - 68.50 81.90 - 74.90 89.80 65.90 - 78.90 - -",
+        bought=23,
     ),
     *_monthly(
         "Combustível",
@@ -141,13 +180,13 @@ ENTRIES: list[Row] = [
         11,
         "164.90 164.90 172.50 172.50 169 178.90 178.90 181 181 184.50 185 185",
     ),
-    *_monthly("Cinema", "Lazer", "Nubank", 8, "64 - 58 - 72 - 60 - 66 62 - -"),
+    *_monthly("Cinema", "Lazer", "Nubank", 8, "64 - 58 - 72 - 60 - 66 62 - -", bought=17),
     *_monthly("Farmácia", "Saúde", "Pix", 4, "- 48.70 - 86.20 32.90 - 54.30 - 41.80 63.40 - -"),
     *_monthly("Vacina das gatas", "Gatas", "Pix", 21, "- - - 240 - - - - - 260 - -"),
-    *_monthly("Jogo novo", "Jogos", "Nubank", 8, "- 129.90 - - - 89.90 - - - - 149.90 -"),
-    *_monthly("Show", "Lazer", "Itaú", 24, "- - - - 180 - - - - 210 - -"),
-    *_monthly("Presentes de Natal", "Presentes", "Itaú", 11, "- - - - - - - - - - - 650"),
-    *_monthly("Passagens", "Viagem", "Itaú", 11, "- - - - - - 780 - - - - -"),
+    *_monthly("Jogo novo", "Jogos", "Nubank", 8, "- 129.90 - - - 89.90 - - - - 149.90 -", bought=9),
+    *_monthly("Show", "Lazer", "Itaú", 11, "- - - - 180 - - - - 210 - -", bought=19),
+    *_monthly("Presentes de Natal", "Presentes", "Pix", 11, "- - - - - - - - - - - 650"),
+    *_monthly("Passagens", "Viagem", "Itaú", 11, "- - - - - - 780 - - - - -", bought=18),
     _row("opening_balance", "Reserva que já existia", "Meta: Reserva", "4500.00", 1),
     _row("opening_balance", "Poupança antiga", "Guardado sem meta", "800.00", 1),
     *_monthly(

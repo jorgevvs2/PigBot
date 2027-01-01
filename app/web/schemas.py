@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Self
 from uuid import UUID
@@ -22,6 +22,7 @@ from app.domain.enums import (
     is_valid_category,
 )
 from app.domain.months import first_day, format_month, parse_month
+from app.domain.schedule import REPEATING_KINDS
 
 Month = Annotated[
     date,
@@ -59,6 +60,7 @@ class EntryData(BaseModel):
     total_months: int | None = Field(default=None, ge=1, le=120)
     paid_before: int = Field(default=0, ge=0)
     person: ShortText | None = None
+    occurred_on: date | None = Field(default=None, ge=date(2000, 1, 1), le=date(2100, 12, 31))
 
     @model_validator(mode="after")
     def check_kind_rules(self) -> Self:
@@ -78,11 +80,10 @@ class EntryData(BaseModel):
         else:
             if self.paid_before:
                 raise ValueError("Só compras parceladas têm parcelas já pagas.")
-            if self.total_months is not None and self.kind not in (
-                EntryKind.FIXED,
-                EntryKind.FIXED_INCOME,
-            ):
+            if self.total_months is not None and self.kind not in REPEATING_KINDS:
                 raise ValueError("Este tipo acontece uma única vez.")
+        if self.occurred_on is not None and self.kind in REPEATING_KINDS:
+            raise ValueError("Lançamentos fixos acontecem todo mês, sem uma data única.")
         return self
 
 
@@ -113,11 +114,13 @@ class OccurrenceOut(BaseModel):
     payment_method: str | None
     amount: Decimal
     due_date: date
+    occurred_on: date | None
     installment: int | None
     total_months: int | None
     person: str | None
     settled: bool
     reimbursed: bool
+    created_at: datetime
 
 
 class SummaryOut(BaseModel):

@@ -21,7 +21,12 @@ from app.domain.enums import (
     goal_category,
 )
 from app.domain.months import due_date
-from app.domain.schedule import installment_number, last_month, occurrence_offset
+from app.domain.schedule import (
+    installment_number,
+    last_month,
+    occurrence_date,
+    occurrence_offset,
+)
 from app.domain.summary import (
     ZERO,
     invested_balance,
@@ -228,11 +233,13 @@ def get_month(month: schemas.Month, db: Db) -> schemas.MonthOut:
             payment_method=entry.payment_method,
             amount=entry.amount,
             due_date=due_date(month, entry.day),
+            occurred_on=occurrence_date(entry, month),
             installment=installment_number(entry, month),
             total_months=entry.total_months,
             person=entry.person,
             settled=(entry.id, month) in settled,
             reimbursed=(entry.id, month) in reimbursed,
+            created_at=entry.created_at,
         )
         for entry in entries
         if occurrence_offset(entry, month) is not None

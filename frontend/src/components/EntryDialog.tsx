@@ -5,6 +5,7 @@ import { Dialog } from "./Dialog";
 import { LoadError } from "./LoadError";
 import { showToast } from "./Toast";
 
+const CARDS = ["Itaú", "Mercado Pago", "Nubank"];
 const REPEATING: Kind[] = ["fixed", "fixed_income"];
 
 function settledLabel(kind: Kind): string {
@@ -45,6 +46,7 @@ function EntryForm({ month, entry, defaults, options, onDone }: FormProps) {
   const [category, setCategory] = useState(entry?.category ?? defaults?.category ?? "");
   const [payment, setPayment] = useState(entry?.payment_method ?? defaults?.payment_method ?? "");
   const [date, setDate] = useState(initialDate);
+  const [occurredOn, setOccurredOn] = useState(() => initialOccurredOn(entry, initialDate));
   const [total, setTotal] = useState(entry?.total_months?.toString() ?? "");
   const [paidBefore, setPaidBefore] = useState(entry?.paid_before.toString() ?? "0");
   const [person, setPerson] = useState(entry?.person ?? "");
@@ -83,6 +85,7 @@ function EntryForm({ month, entry, defaults, options, onDone }: FormProps) {
       total_months: (kind === "installment" || repeats) && total ? Number(total) : null,
       paid_before: kind === "installment" ? Number(paidBefore || 0) : 0,
       person: hasPerson ? person : null,
+      occurred_on: isExpense && !repeats ? occurredOn || null : null,
     };
   }
 
@@ -180,8 +183,27 @@ function EntryForm({ month, entry, defaults, options, onDone }: FormProps) {
             ))}
           </select>
         </label>
+        {isExpense && !repeats && (
+          <label>
+            Data do lançamento
+            <input
+              type="date"
+              required={!entry}
+              value={occurredOn}
+              onChange={(e) => {
+                // Most expenses are due on the day they happen, so both change together.
+                if (date === occurredOn && e.target.value) setDate(e.target.value);
+                setOccurredOn(e.target.value);
+              }}
+            />
+          </label>
+        )}
         <label>
-          {kind === "installment" || repeats ? "Primeiro vencimento" : "Data"}
+          {kind === "installment" || repeats
+            ? "Primeiro vencimento"
+            : isExpense
+              ? "Vencimento"
+              : "Data"}
           <input type="date" required value={date} onChange={(e) => setDate(e.target.value)} />
         </label>
         {kind === "installment" && (
@@ -242,7 +264,7 @@ function EntryForm({ month, entry, defaults, options, onDone }: FormProps) {
         )}
       </div>
       {isExpense && (
-        <p className="hint">No cartão, use a data de vencimento da fatura.</p>
+        <p className="hint">No cartão, o vencimento é o da fatura em que a compra entra.</p>
       )}
       {entry && (kind === "installment" || repeats) && (
         <p className="hint">
@@ -312,6 +334,14 @@ function newId(): string {
   bytes[8] = (bytes[8]! & 0x3f) | 0x80;
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
   return hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
+}
+
+/** A new expense happened today at the latest, even when it is due in another month. */
+function initialOccurredOn(entry: Entry | undefined, initialDate: string): string {
+  if (!entry) return initialDate < today() ? initialDate : today();
+  if (entry.occurred_on) return entry.occurred_on;
+  const unknown = entry.kind === "installment" || CARDS.includes(entry.payment_method ?? "");
+  return unknown ? "" : initialDate;
 }
 
 function dateInMonth(month: string, day: number): string {

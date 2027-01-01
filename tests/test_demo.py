@@ -1,10 +1,12 @@
+from datetime import date
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.domain.cards import invoice_month
 from tools.demo import record, seed
-from tools.demo_data import TODAY
+from tools.demo_data import CARDS, TODAY
 
 
 @pytest.fixture
@@ -48,3 +50,18 @@ def test_every_path_the_site_reads_is_recorded(recorded: dict[str, Any]) -> None
     assert {"me", "options", "entries", "cards", "voucher", "backup"} <= recorded.keys()
     for entry in recorded["entries"]:
         assert recorded[f"entries/{entry['id']}"] == entry
+
+
+def test_card_purchases_are_in_the_right_invoice(recorded: dict[str, Any]) -> None:
+    purchases = [
+        e
+        for e in recorded["entries"]
+        if e["payment_method"] in CARDS and e["kind"] in ("single", "installment")
+    ]
+
+    assert purchases
+    for e in purchases:
+        closing_day, due_day = CARDS[e["payment_method"]]
+        invoice = invoice_month(date.fromisoformat(e["occurred_on"]), closing_day, due_day)
+        months = int(e["start_month"][:4]) * 12 + int(e["start_month"][5:]) - e["paid_before"]
+        assert (invoice.year * 12 + invoice.month, e["day"]) == (months, due_day), e

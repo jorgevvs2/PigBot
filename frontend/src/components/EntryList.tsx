@@ -59,7 +59,10 @@ export function EntryList({ occurrences, month, refunds = false }: Props) {
                     .join(" · ")}
                 </span>
               </button>
-              <span className="when">{dayAndMonth(o.due_date)}</span>
+              <span className="when">
+                {o.occurred_on && dayAndMonth(o.occurred_on)}
+                {o.occurred_on !== o.due_date && <small>vence {dayAndMonth(o.due_date)}</small>}
+              </span>
               <span className={enters ? "amount in" : "amount"}>
                 {enters && "+ "}
                 {formatMoney(o.amount)}

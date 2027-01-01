@@ -235,6 +235,7 @@ def _save(db: Session, draft: ExpenseDraft) -> Preview:
         day=_day(db, expense),
         total_months=expense.total_months,
         person=expense.person,
+        occurred_on=expense.purchase_date,
         settled=expense.payment_method not in PENDING_METHODS,
     )
     repository.create_entry(

@@ -97,6 +97,7 @@ def test_card_purchase_goes_to_the_invoice(store: DraftStore, db: Session) -> No
     entry = db.scalars(select(Entry)).one()
     assert entry.kind is EntryKind.INSTALLMENT
     assert (entry.start_month, entry.day) == (date(2027, 1, 1), 10)
+    assert entry.occurred_on == BOUGHT
     assert (entry.amount, entry.total_months, entry.paid_before) == (Decimal("33.33"), 3, 0)
     assert count(db, Settlement) == 0
 

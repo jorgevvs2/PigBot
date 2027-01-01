@@ -77,6 +77,8 @@ class Entry(Base):
     total_months: Mapped[int | None]
     paid_before: Mapped[int] = mapped_column(default=0)
     person: Mapped[str | None] = mapped_column(String(80))
+    # When it happened. A card purchase only counts later, when its invoice is due.
+    occurred_on: Mapped[date | None] = mapped_column(Date)
     # Kept from imported backups, so that exporting gives the same id and note back.
     external_id: Mapped[str | None] = mapped_column(String(100))
     source: Mapped[str | None] = mapped_column(String(200))

@@ -70,6 +70,33 @@ def test_short_password_is_refused(client: TestClient, db: Session) -> None:
     assert set_user(db, "ana", None, "12345678") is False
 
 
+def test_month_tells_when_each_entry_was_registered(client: TestClient) -> None:
+    for description, day in (("primeiro", 28), ("segundo", 3)):
+        client.post("/api/entries", json=payload(description=description, day=day))
+
+    by_time = sorted(month(client)["occurrences"], key=lambda o: o["created_at"])
+
+    assert [o["description"] for o in by_time] == ["primeiro", "segundo"]
+
+
+def test_entry_keeps_the_day_it_happened(client: TestClient) -> None:
+    data = payload(payment_method="Nubank", occurred_on="2026-12-20")
+    assert client.post("/api/entries", json=data).status_code == 201
+
+    [item] = month(client)["occurrences"]
+    assert (item["occurred_on"], item["due_date"]) == ("2026-12-20", "2027-01-10")
+
+    client.put(f"/api/entries/{data['id']}", json=data | {"occurred_on": None})
+    assert month(client)["occurrences"][0]["occurred_on"] is None
+
+
+@pytest.mark.parametrize(
+    "changes", [{"kind": "fixed", "occurred_on": "2026-12-20"}, {"occurred_on": "0206-12-20"}]
+)
+def test_invalid_day_of_an_entry_is_refused(client: TestClient, changes: dict[str, Any]) -> None:
+    assert client.post("/api/entries", json=payload(**changes)).status_code == 422
+
+
 def test_creating_the_same_entry_twice_keeps_one(client: TestClient) -> None:
     data = payload(settled=True)
 

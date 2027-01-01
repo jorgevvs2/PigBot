@@ -27,7 +27,7 @@ from app.domain.enums import (
     goal_category,
 )
 from app.domain.months import due_date, first_day, format_month
-from app.domain.schedule import occurrence_count, occurrence_offset
+from app.domain.schedule import REPEATING_KINDS, occurrence_count, occurrence_offset
 from app.persistence import repository
 from app.persistence.models import (
     CategoryLimit,
@@ -84,6 +84,8 @@ class Record(BaseModel):
     source: str | None = Field(default=None, max_length=200)
     # Only in our files: the due day, when the first month is too short to show it.
     day: int | None = Field(default=None, ge=1, le=31)
+    # Only in our files: when it happened, if it is known.
+    occurredOn: date | None = None
     # Only in our files: the Pix transaction, which keeps its receipt from being saved twice.
     pixId: str | None = Field(default=None, pattern=r"^E[0-9]{20}[A-Za-z0-9]{11}$")
 
@@ -278,6 +280,8 @@ def _record(
         record["source"] = entry.source
     if start.day != entry.day:
         record["day"] = entry.day
+    if entry.occurred_on:
+        record["occurredOn"] = entry.occurred_on.isoformat()
     if entry.pix_id:
         record["pixId"] = entry.pix_id
     return record
@@ -369,6 +373,7 @@ def _translate_record(record: Record, translation: _Translation) -> Entry:
             total_months=total,
             paid_before=record.paidBefore if kind is EntryKind.INSTALLMENT else 0,
             person=person,
+            occurred_on=record.occurredOn,
         )
     except ValidationError as error:
         raise BackupError(f"“{record.title}”: {_explain(error)}") from error
@@ -446,6 +451,10 @@ def import_backup(
     untouched = {_signature(entry) for id_, entry in current.items() if id_ not in entries}
     if not replace:
         _settle_pix_ids(entries, current, translation)
+        for id_, entry in entries.items():
+            # Files from before this date existed do not erase it.
+            if id_ in current and entry.kind not in REPEATING_KINDS:
+                entry.occurred_on = entry.occurred_on or current[id_].occurred_on
     result = ImportResult(
         name=(file.source and file.source.name) or "Backup financeiro",
         entries=len(entries),
