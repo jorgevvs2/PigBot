@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 
 const MOTION_KEY = "pigbot-motion";
 const INTRO_KEY = "pigbot-intro";
+/** Sent to the window when the animations are paused or come back. */
+export const MOTION_CHANGED = "pigbot-motion-changed";
 const ARRIVING = ".panel, .balance, .stat, .bank, .quick, .goal";
 
 /** Storage can be blocked by the browser, and animations must not break the site. */
@@ -42,6 +44,7 @@ export function useMotionToggle() {
     document.documentElement.classList.toggle("no-motion", on);
     write(local, MOTION_KEY, on ? "off" : "on");
     setOn(!on);
+    dispatchEvent(new Event(MOTION_CHANGED));
   }
   return { on, toggle };
 }
