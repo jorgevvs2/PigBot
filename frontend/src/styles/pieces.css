@@ -53,7 +53,7 @@
 }
 
 .outline-button:active,
-.action-button:active {
+.solid-button:active {
   scale: 0.95;
 }
 
@@ -466,7 +466,7 @@ input:focus-visible + .check-box {
   transition: scale 0.35s 0.1s var(--sai);
 }
 
-.action-button {
+.solid-button {
   background: var(--forte);
   color: var(--sobreForte);
   font-weight: 600;
@@ -476,7 +476,7 @@ input:focus-visible + .check-box {
   transition: scale 0.25s var(--mola);
 }
 
-.action-button:hover {
+.solid-button:hover {
   scale: 1.04;
 }
 
@@ -578,12 +578,12 @@ input:focus-visible + .check-box {
   .support,
   .text-button,
   .outline-button,
-  .action-button {
+  .solid-button {
     font-size: var(--t);
   }
 
   .outline-button,
-  .action-button {
+  .solid-button {
     min-height: max(34px, 40 * var(--u));
     padding: 0 calc(18 * var(--u));
   }

@@ -1,4 +1,5 @@
 import type { IconName } from "./icons";
+import { fold } from "../text";
 
 interface Look {
   /** The class that has its color: "cat-" and this. */
@@ -27,3 +28,15 @@ export const lookOf = (category: string): Look => LOOKS[category] ?? LOOKS.Meta!
 /** The ones of the quick entry. Charts also show the others when they have something. */
 export const MAIN_CATEGORIES = ["Casa", "Mercado", "Transporte", "Lazer", "Pets", "Saúde"];
 export const EXPENSE_CATEGORIES = [...MAIN_CATEGORIES, "Educação", "Outras"];
+
+const BILL_ICONS: [RegExp, IconName][] = [
+  [/energia|\bluz\b/, "energia"],
+  [/\bagua\b/, "agua"],
+  [/internet|wi-?fi/, "internet"],
+  [/academia/, "academia"],
+  [/streaming|\btv\b/, "tv"],
+];
+
+/** A better icon than the one of its category, when the name says what it is. */
+export const iconOfBill = (name: string): IconName | undefined =>
+  BILL_ICONS.find(([words]) => words.test(fold(name)))?.[1];

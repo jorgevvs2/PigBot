@@ -266,7 +266,7 @@ button.other-goal:hover {
     margin-top: 0;
   }
 
-  .current-goal .action-button {
+  .current-goal .solid-button {
     flex: 1;
   }
 
