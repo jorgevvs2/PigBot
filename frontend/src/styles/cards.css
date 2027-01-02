@@ -950,6 +950,8 @@
   }
 
   .mini-cards .card-item {
+    /* A long text must not widen the column and push the card over the next one. */
+    grid-template-columns: minmax(0, 1fr);
     gap: calc(6 * var(--u));
     justify-items: center;
   }
