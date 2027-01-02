@@ -49,10 +49,10 @@ from app.persistence.models import (
 from app.web.schemas import (
     AmountOrZero,
     CardIn,
-    CleanText,
     Day,
     EntryData,
     Month,
+    ShortText,
     blank_control_characters,
 )
 
@@ -114,7 +114,7 @@ class Record(BaseModel):
     # Only in our files: the Pix transaction, which keeps its receipt from being saved twice.
     pixId: str | None = Field(default=None, pattern=r"^E[0-9]{20}[A-Za-z0-9]{11}$")
     # Only in our files: where the money of a contribution came from.
-    savedFrom: CleanText | None = None
+    savedFrom: ShortText | None = None
     # Only in our files: the day of each confirmation, by month, when it is known.
     paidOn: dict[Month, Day] = {}
     reimbursedOn: dict[Month, Day] = {}
@@ -126,7 +126,7 @@ class Record(BaseModel):
 
 class GoalRecord(BaseModel):
     id: str
-    title: CleanText
+    title: ShortText
     target: AmountOrZero = Decimal(0)
     initial: AmountOrZero = Decimal(0)
     category: str = ""
@@ -137,8 +137,6 @@ class GoalRecord(BaseModel):
 class CardRecord(CardIn):
     model_config = ConfigDict(alias_generator=to_camel)
 
-    name: CleanText
-    bank: CleanText
     payment_method: str
     inactive_since: Day | None = None
 

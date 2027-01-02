@@ -23,7 +23,7 @@ from app.persistence.models import (
     Reimbursement,
     Settlement,
 )
-from tests.api_helpers import add_card, month, new_card, payload
+from tests.api_helpers import add, add_card, month, new_card, payload
 
 
 def test_every_private_route_requires_login(anonymous: TestClient) -> None:
@@ -784,7 +784,7 @@ def test_expense_far_from_today_is_refused(
         {"payment_method": None},
         {"amount": "0"},
         {"occurred_on": None},
-        {"person": "a\x00b"},
+        {"person": "\x00"},
         {"description": "a\x00b"},
     ],
 )
@@ -840,9 +840,25 @@ def test_income_enters_in_the_month_of_its_day(client: TestClient, db: Session) 
     assert client.put(url, json=data | {"occurred_on": "2027-03-10"}).status_code == 422
 
 
-@pytest.mark.parametrize("name", ["a\x00b", "a\nb", "a\x7fb", "a\x85b"])
-def test_control_characters_are_refused(client: TestClient, name: str) -> None:
+@pytest.mark.parametrize("name", ["a\x00b", "a\nb", "a\x7fb", "\ta\x85b\n"])
+def test_control_characters_become_spaces(client: TestClient, name: str) -> None:
+    assert client.post("/api/cards", json=new_card(name, bank=name)).status_code == 201
+    assert client.post("/api/goals", json={"name": name, "target": None}).status_code == 201
+    add(client, person=name)
+    add(client, kind="contribution", category="Meta: a b", payment_method=None, saved_from=name)
+
+    [card] = client.get("/api/cards").json()
+    assert (card["payment_method"], card["name"], card["bank"]) == ("a b", "a b", "a b")
+    assert "a b" in [goal["name"] for goal in client.get("/api/goals").json()["goals"]]
+    entries = client.get("/api/entries").json()
+    assert {entry["person"] for entry in entries} == {"a b", None}
+    assert {entry["saved_from"] for entry in entries} == {"a b", None}
+
+
+@pytest.mark.parametrize("name", ["", " ", "\x00", "\t\n"])
+def test_blank_texts_are_refused(client: TestClient, name: str) -> None:
     assert client.post("/api/cards", json=new_card(name)).status_code == 422
+    assert client.post("/api/cards", json=new_card(bank=name)).status_code == 422
     assert client.post("/api/goals", json={"name": name, "target": None}).status_code == 422
     assert client.post("/api/entries", json=payload(person=name)).status_code == 422
 
@@ -871,7 +887,7 @@ def test_options_leave_out_every_inactive_card(client: TestClient) -> None:
 
 
 def store_old_texts(client: TestClient, db: Session) -> None:
-    """Saved before control characters were refused."""
+    """Saved before control characters became spaces."""
     add_card(client, "Viagens", 12, 20)
     db.execute(update(Card).values(name="Via\tgens", bank="Banco\tAzul"))
     for person in ("Ana\tPaula", "Ana\nPaula"):
@@ -899,6 +915,28 @@ def test_old_texts_with_control_characters_are_still_read(client: TestClient, db
     assert (card["name"], card["bank"]) == ("Via\tgens", "Banco\tAzul")
     assert {r["person"] for r in month(client)["receivables"]} == people
     assert set(client.get("/api/options").json()["people"]) == people
+
+
+def test_old_texts_can_be_saved_again(client: TestClient, db: Session) -> None:
+    store_old_texts(client, db)
+    add(client, kind="fixed", person="x", start_month="2026-10")
+    db.execute(update(Entry).where(Entry.person == "x").values(person="Edu\tLima"))
+    db.commit()
+
+    for entry in client.get("/api/entries").json():
+        # "Encerrar em" sends the whole entry with a number of months.
+        change = {"total_months": 3} if entry["kind"] == "fixed" else {"amount": "7.00"}
+        response = client.put(f"/api/entries/{entry['id']}", json=entry | change)
+        assert response.status_code == 200, response.text
+        cleaned = {
+            name: entry[name] and entry[name].replace("\t", " ").replace("\n", " ")
+            for name in ("person", "saved_from")
+        }
+        saved = client.get(f"/api/entries/{entry['id']}").json()
+        assert {name: saved[name] for name in (*cleaned, *change)} == cleaned | change
+    [card] = client.get("/api/cards").json()
+    assert client.put("/api/cards/Viagens", json=card).status_code in (200, 204)
+    assert client.get("/api/cards").json()[0]["bank"] == "Banco Azul"
 
 
 @pytest.mark.parametrize("replace", [False, True])

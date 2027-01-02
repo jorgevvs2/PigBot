@@ -45,27 +45,16 @@ def blank_control_characters(text: str) -> str:
     return "".join(" " if unicodedata.category(char) == "Cc" else char for char in text)
 
 
-def _refuse_control_characters(text: str) -> str:
-    if text != blank_control_characters(text):
-        raise ValueError("O texto tem caracteres inválidos.")
-    return text
-
-
 def _refuse_nul(text: str) -> str:
     if "\x00" in text:  # PostgreSQL cannot store it.
         raise ValueError("O texto tem caracteres inválidos.")
     return text
 
 
-# Only for what a person sends. Texts saved before this rule must still be read.
+# Refusing them would keep an old entry that has one from being saved again.
 ShortText = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=80),
-    AfterValidator(_refuse_control_characters),
-]
-# For what comes from a file or a message, where nobody can correct the text.
-CleanText = Annotated[
-    ShortText,
     BeforeValidator(lambda v: blank_control_characters(v) if isinstance(v, str) else v),
 ]
 Day = Annotated[date, Field(ge=date(2000, 1, 1), le=date(2100, 12, 31))]
