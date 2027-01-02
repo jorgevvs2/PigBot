@@ -13,7 +13,6 @@ import { GoalsTab } from "./finance/GoalsTab";
 import { IncomeTab } from "./finance/IncomeTab";
 import { InvestmentsTab } from "./finance/InvestmentsTab";
 import { LedgerTab } from "./finance/LedgerTab";
-import { OverviewTab } from "./finance/OverviewTab";
 import { RefundsTab } from "./finance/RefundsTab";
 import { YearTab } from "./finance/YearTab";
 
@@ -24,7 +23,7 @@ export interface TabProps {
 
 /** The old tabs that each page shows, one below the other, until the new page replaces them. */
 const TABS = {
-  "": [OverviewTab],
+  "": [],
   cartoes: [CardsTab, RefundsTab],
   metas: [GoalsTab, InvestmentsTab],
   ano: [YearTab],

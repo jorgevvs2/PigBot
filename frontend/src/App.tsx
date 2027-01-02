@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useRef } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigationType, useParams } from "react-router";
-import { request, useGet, type User } from "./api";
+import { request, useGet, type Card, type MonthData, type User } from "./api";
 import { useBackupActions } from "./components/BackupActions";
 import { CheckBurst } from "./components/CheckBurst";
 import { LoadError } from "./components/LoadError";
@@ -12,7 +12,9 @@ import { DEMO, REPOSITORY } from "./demo";
 import { currentMonth } from "./format";
 import { useArrivals } from "./motion";
 import { FinancePage } from "./pages/FinancePage";
+import { HomePage } from "./pages/home/HomePage";
 import { LoginPage } from "./pages/LoginPage";
+import { PanelHost } from "./panels/PanelHost";
 import { isShownMonth, monthOf, newAddressOf, pageOf, pathOf } from "./routes";
 import { BackToTop } from "./shell/BackToTop";
 import { Footer } from "./shell/Footer";
@@ -85,7 +87,7 @@ function Site() {
   }
 
   return (
-    <>
+    <PanelHost>
       <Header month={month} page={page} more={more} />
       {DEMO && (
         <p className="demo-strip">
@@ -112,7 +114,7 @@ function Site() {
         <Toast />
         <Splash />
       </div>
-    </>
+    </PanelHost>
   );
 }
 
@@ -120,7 +122,20 @@ function Site() {
 function MonthPage({ page }: { page: "" | "movimentacoes" }) {
   const { month = "" } = useParams();
   if (!isShownMonth(month)) return <Navigate to={pathOf(currentMonth(), page)} replace />;
-  return <FinancePage page={page} month={month} />;
+  return page === "" ? <Home month={month} /> : <FinancePage page={page} month={month} />;
+}
+
+function Home({ month }: { month: string }) {
+  const data = useGet<MonthData>(`months/${month}`);
+  const now = useGet<MonthData>(`months/${currentMonth()}`);
+  const cards = useGet<Card[]>("cards");
+  const failed = [data, now, cards].find((query) => query.error);
+  if (failed || !data.data || !now.data || !cards.data) {
+    return <div className="legacy">{failed ? <LoadError query={failed} /> : <Loading />}</div>;
+  }
+  // While another month loads, the one before stays, with its own name.
+  const shown = data.data.money.month;
+  return <HomePage month={shown} data={data.data} now={now.data} cards={cards.data} />;
 }
 
 function OldAddress() {
