@@ -85,3 +85,9 @@ export function formatReais(value: string): string {
 export function daysBetween(start: string, end: string): number {
   return Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000);
 }
+
+/** The day in the month, or the last one of a shorter month. */
+export function dateInMonth(month: string, day: number): string {
+  const last = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate();
+  return `${month}-${String(Math.min(day, last)).padStart(2, "0")}`;
+}
