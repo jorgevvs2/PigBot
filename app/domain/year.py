@@ -3,7 +3,7 @@
 import re
 import unicodedata
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -71,6 +71,7 @@ class Line:
     monthly: Decimal
     until_december: Decimal
     separate: bool = False
+    ended: bool = False  # Nothing more of it from the current month on, or in December.
 
 
 @dataclass(frozen=True)
@@ -87,7 +88,10 @@ class Group:
 
     @property
     def monthly(self) -> Decimal:
-        return self._total("monthly")
+        # With what ended, it would be above any real month: two jobs, or two rents.
+        return sum(
+            (line.monthly for line in self.lines if not line.separate and not line.ended), ZERO
+        )
 
     @property
     def until_december(self) -> Decimal:
@@ -241,27 +245,43 @@ def _tally(name: str, icon: str, entries: Iterable[_Scheduled], today: date) -> 
     return tally
 
 
-def _named_lines(entries: Iterable[_Scheduled], today: date) -> list[Line]:
-    """One for each salary or fixed expense. From the largest until December, then by name."""
+def _spread_line(
+    name: str, icon: str, entries: Iterable[_Scheduled], elapsed: int, today: date
+) -> Line:
+    """For what comes only once: a part in each month of the year, and nothing before its day."""
+    line = _tally(name, icon, entries, today).line(elapsed)
+    return line if line.until_today else replace(line, monthly=ZERO)
+
+
+def _same_names(entries: Iterable[_Scheduled]) -> Iterator[list[_Scheduled]]:
+    """The entries of each line, by name."""
     by_name: dict[str, list[_Scheduled]] = defaultdict(list)
     for item in entries:
         by_name[_plain(item[0].description)].append(item)
-    lines = []
     for _, same_name in sorted(by_name.items()):
-        for together in _without_overlap(same_name):
-            newest = together[-1][0]
-            income = newest.kind in INCOME_KINDS
-            icon = "trabalho" if income else expense_icon(newest.description, newest.category)
-            lines.append(_tally(newest.description, icon, together, today).line())
-    return sorted(lines, key=lambda line: -line.until_december)
+        yield from _without_overlap(same_name)
 
 
-def _extra_lines(entries: list[_Scheduled], elapsed: int, today: date) -> list[Line]:
-    if not entries:
-        return []
-    line = _tally("Dinheiro extra", "dinheiro", entries, today).line(elapsed)
-    # It comes once, so before its day it is not an amount of every month.
-    return [line if line.until_today else replace(line, monthly=ZERO)]
+def _repeating_lines(entries: Iterable[_Scheduled], today: date) -> list[Line]:
+    """One for each salary or fixed expense."""
+    lines = []
+    for together in _same_names(entries):
+        newest, its_months = together[-1]
+        income = newest.kind in INCOME_KINDS
+        icon = "trabalho" if income else expense_icon(newest.description, newest.category)
+        december = its_months[-1].replace(month=12)
+        lines.append(
+            replace(
+                _tally(newest.description, icon, together, today).line(),
+                ended=its_months[-1] < min(first_day(today), december),
+            )
+        )
+    return lines
+
+
+def _largest_first(lines: Iterable[Line]) -> list[Line]:
+    """From the largest until December, then by name."""
+    return sorted(lines, key=lambda line: (-line.until_december, _plain(line.name)))
 
 
 def _voucher_lines(
@@ -288,6 +308,7 @@ def _groups(
 ) -> list[Group]:
     """Salaries, extra money and the voucher; the installments before the other expenses."""
     salaries: list[_Scheduled] = []
+    one_off: list[_Scheduled] = []
     extra: list[_Scheduled] = []
     installments: list[_Scheduled] = []
     home: list[_Scheduled] = []
@@ -296,13 +317,22 @@ def _groups(
         its_months = [month for month in months if counted_occurrence(entry, month) is not None]
         if not its_months:
             continue
-        if entry.kind in INCOME_KINDS:
-            (salaries if is_salary(entry) else extra).append((entry, its_months))
+        if entry.kind is EntryKind.FIXED_INCOME:
+            salaries.append((entry, its_months))
+        elif entry.kind is EntryKind.INCOME:
+            (one_off if is_salary(entry) else extra).append((entry, its_months))
         elif entry.kind is EntryKind.INSTALLMENT:
             installments.append((entry, its_months))
         elif entry.kind is EntryKind.FIXED:
             (home if entry.category == Category.HOME else other).append((entry, its_months))
 
+    once = [
+        _spread_line(together[-1][0].description, "trabalho", together, elapsed, today)
+        for together in _same_names(one_off)
+    ]
+    extra_lines = (
+        [_spread_line("Dinheiro extra", "dinheiro", extra, elapsed, today)] if extra else []
+    )
     plans = (
         [_tally("Parcelas", "parcelas", installments, today).line(elapsed)] if installments else []
     )
@@ -310,13 +340,13 @@ def _groups(
         Group(
             GroupKey.INCOME,
             [
-                *_named_lines(salaries, today),
-                *_extra_lines(extra, elapsed, today),
+                *_largest_first([*_repeating_lines(salaries, today), *once]),
+                *extra_lines,
                 *_voucher_lines(voucher, months, today),
             ],
         ),
-        Group(GroupKey.HOME, _named_lines(home, today)),
-        Group(GroupKey.OTHER, [*plans, *_named_lines(other, today)]),
+        Group(GroupKey.HOME, _largest_first(_repeating_lines(home, today))),
+        Group(GroupKey.OTHER, [*plans, *_largest_first(_repeating_lines(other, today))]),
     ]
 
 

@@ -418,7 +418,8 @@ class YearAmounts(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     until_today: Decimal
-    monthly: Decimal  # When nothing has come yet, the amount of the entry. Zero for extra money.
+    # Before the first one comes, the amount of the entry. Zero for what comes only once.
+    monthly: Decimal
     until_december: Decimal
 
 
@@ -426,10 +427,14 @@ class YearLineOut(YearAmounts):
     name: str
     icon: str  # A file of the icons of the design, without the extension.
     separate: bool  # The voucher: on screen, but out of the sums.
+    ended: bool  # It has no more months, so it is out of the monthly sum only.
 
 
 class GroupOut(YearAmounts):
-    """Its amounts are the sum of the lines that are not separate."""
+    """Its amounts are the sum of the lines that are not separate.
+
+    The monthly one also leaves out the lines that have ended, to stay close to a real month.
+    """
 
     key: GroupKey
     lines: list[YearLineOut]

@@ -164,8 +164,75 @@ def test_salary_that_starts_during_the_year(start: str) -> None:
 def test_expense_that_ended_keeps_its_amount() -> None:
     gym = entry("fixed", "90", "2026-01", "Academia", total_months=6)
     result = overview([gym, salary("3000")])
-    assert amounts(group(result, "other")) == (540, 90, 540)
+    other = group(result, "other")
+    assert (amounts(other.lines[0]), other.lines[0].ended) == ((540, 90, 540), True)
+    # It is no longer part of a month.
+    assert amounts(other) == (540, 0, 540)
     assert result.average == 54
+
+
+def test_thirteenth_salary_is_spread_over_the_year() -> None:
+    december = entry("income", "6000", "2026-12", "13º", category="Salário", day=20)
+    for today, until_today, monthly in (
+        (OCTOBER_18, 60_000, 0),
+        (date(2026, 12, 19), 72_000, 0),
+        (date(2026, 12, 20), 78_000, 500),
+        (date(2027, 3, 1), 78_000, 500),
+    ):
+        income = group(overview([salary("6000"), december], today=today), "income")
+        assert [(line.name, line.monthly, line.ended) for line in income.lines] == [
+            ("Caio", 6000, False),
+            ("13º", monthly, False),
+        ]
+        assert amounts(income) == (until_today, 6000 + monthly, 78_000)
+
+    # One that came in June is still spread, and stays in the sum.
+    june = entry("income", "6000", "2026-06", "Bônus", category="Salário")
+    income = group(overview([salary("6000"), june], today=date(2027, 3, 1)), "income")
+    assert income.monthly == 6500
+
+
+def test_one_off_salary_never_joins_the_fixed_one() -> None:
+    fixed = salary("6000", name="Salário")
+    fixed.total_months = 11
+    december = entry("income", "1200", "2026-12", "Salário", category="Salário")
+    lines = group(overview([fixed, december], today=date(2027, 3, 1)), "income").lines
+    assert [(line.monthly, line.ended) for line in lines] == [(6000, True), (100, False)]
+
+
+@pytest.mark.parametrize("today", [date(2026, 7, 31), OCTOBER_18, date(2027, 3, 1)])
+def test_monthly_total_leaves_out_what_ended(today: date) -> None:
+    def job(amount: str, start: str, name: str, **changes: Any) -> FakeEntry:
+        return entry("fixed_income", amount, start, name, category="Salário", **changes)
+
+    def rent(amount: str, start: str, name: str, **changes: Any) -> FakeEntry:
+        return entry("fixed", amount, start, name, category="Casa", **changes)
+
+    entries = [
+        job("5000", "2026-01", "Loja", total_months=6),
+        job("7000", "2026-07", "Escola"),
+        rent("2000", "2026-01", "Aluguel antigo", total_months=6),
+        rent("2500", "2026-07", "Aluguel"),
+    ]
+    result = overview(entries, today=today)
+    for key, ended, amount in (("income", 5000, 7000), ("home", 2000, 2500)):
+        box = group(result, key)
+        assert {(line.monthly, line.ended) for line in box.lines} == {
+            (ended, True),
+            (amount, False),
+        }
+        assert box.monthly == amount
+        # The other totals still have every line.
+        assert box.until_december == 6 * (ended + amount)
+        assert box.until_today == sum(line.until_today for line in box.lines)
+
+
+def test_line_ends_after_its_last_month() -> None:
+    course = entry("fixed", "50", "2026-08", "Curso", total_months=3)
+    for today, ended in ((OCTOBER_18, False), (date(2026, 11, 1), True), (date(2027, 1, 1), True)):
+        assert group(overview([course], today=today), "other").lines[0].ended is ended
+    course = entry("fixed", "50", "2027-01", "Curso", total_months=2)
+    assert group(overview([course], 2027), "other").lines[0].ended is False
 
 
 def test_future_year_has_no_average_nor_extremes() -> None:
@@ -498,7 +565,11 @@ def test_overview_agrees_with_every_month(client: TestClient) -> None:
         assert sum(D(c["total"]) for c in result["categories"]) == D(result["spent"])
         for box in result["groups"]:
             for name in ("until_today", "monthly", "until_december"):
-                lines = [D(line[name]) for line in box["lines"] if not line["separate"]]
+                lines = [
+                    D(line[name])
+                    for line in box["lines"]
+                    if not line["separate"] and not (name == "monthly" and line["ended"])
+                ]
                 assert D(box[name]) == sum(lines)
         expected_income = (D(m["received"]) + D(m["salary_pending"]) for m in result["months"])
         assert D(income["until_december"]) == sum(expected_income)
