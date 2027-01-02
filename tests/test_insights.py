@@ -65,7 +65,7 @@ def test_mood(balance: str, received: str, carried: str, spent: str, mood: str) 
     ],
 )
 def test_daily_amount(balance: str, today: date, amount: int) -> None:
-    assert daily_amount(Decimal(balance), today) == amount
+    assert str(daily_amount(Decimal(balance), today)) == f"{amount}.00"
 
 
 def money(

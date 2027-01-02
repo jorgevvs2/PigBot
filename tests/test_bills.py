@@ -1,34 +1,14 @@
 from datetime import date
-from typing import Any
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app.clock import local_today
-from app.main import app
 from app.persistence.models import InvoicePayment
-from tests.test_api import month, new_card, payload
+from tests.api_helpers import add, add_card, month
 
-TODAY = date(2026, 10, 18)
-
-
-@pytest.fixture(autouse=True)
-def october_18(client: TestClient) -> None:
-    app.dependency_overrides[local_today] = lambda: TODAY
-
-
-def add(client: TestClient, **changes: Any) -> dict[str, Any]:
-    data = payload(**({"start_month": "2026-10", "amount": "100"} | changes))
-    response = client.post("/api/entries", json=data)
-    assert response.status_code == 201, response.text
-    return data
-
-
-def add_card(client: TestClient, name: str, closing_day: int | None, due_day: int | None) -> None:
-    card = new_card(name, closing_day=closing_day, due_day=due_day)
-    assert client.post("/api/cards", json=card).status_code == 201
+pytestmark = pytest.mark.usefixtures("october_18")
 
 
 def bills(client: TestClient, value: str = "2026-10") -> list[tuple]:

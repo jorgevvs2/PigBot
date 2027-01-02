@@ -46,7 +46,15 @@ from app.persistence.models import (
     VoucherConfig,
     VoucherCreditRow,
 )
-from app.web.schemas import AmountOrZero, CardIn, Day, EntryData, Month, ShortText
+from app.web.schemas import (
+    AmountOrZero,
+    CardIn,
+    CleanText,
+    Day,
+    EntryData,
+    Month,
+    blank_control_characters,
+)
 
 FORMAT = "samyllab-finance-v1"
 MAX_BYTES = 2_000_000
@@ -106,7 +114,7 @@ class Record(BaseModel):
     # Only in our files: the Pix transaction, which keeps its receipt from being saved twice.
     pixId: str | None = Field(default=None, pattern=r"^E[0-9]{20}[A-Za-z0-9]{11}$")
     # Only in our files: where the money of a contribution came from.
-    savedFrom: ShortText | None = None
+    savedFrom: CleanText | None = None
     # Only in our files: the day of each confirmation, by month, when it is known.
     paidOn: dict[Month, Day] = {}
     reimbursedOn: dict[Month, Day] = {}
@@ -118,7 +126,7 @@ class Record(BaseModel):
 
 class GoalRecord(BaseModel):
     id: str
-    title: ShortText
+    title: CleanText
     target: AmountOrZero = Decimal(0)
     initial: AmountOrZero = Decimal(0)
     category: str = ""
@@ -129,6 +137,8 @@ class GoalRecord(BaseModel):
 class CardRecord(CardIn):
     model_config = ConfigDict(alias_generator=to_camel)
 
+    name: CleanText
+    bank: CleanText
     payment_method: str
     inactive_since: Day | None = None
 
@@ -273,9 +283,8 @@ def export_backup(db: Session, today: date) -> str:
             for goal in goals
         ],
         "cards": [
-            CardRecord.model_validate(card, from_attributes=True, by_name=True).model_dump(
-                mode="json", by_alias=True
-            )
+            {to_camel(name): getattr(card, name) for name in CardRecord.model_fields}
+            | {"inactiveSince": card.inactive_since and card.inactive_since.isoformat()}
             for card in cards
         ],
         "invoicePayments": [
@@ -378,7 +387,12 @@ class _Translation:
 
     def category(self, kind: EntryKind, name: str, method: str) -> str:
         if kind in SAVING_KINDS:
-            category = self.goals.get(name) or GOAL_ALIASES.get(name)
+            # A goal without its own category is known by its title, which was cleaned.
+            category = (
+                self.goals.get(name)
+                or self.goals.get(blank_control_characters(name))
+                or GOAL_ALIASES.get(name)
+            )
             if category is None and name == Category.SAVED_NO_GOAL:
                 category = Category.SAVED_NO_GOAL
             fallback = Category.SAVED_NO_GOAL
@@ -441,7 +455,7 @@ def _translate_record(record: Record, translation: _Translation) -> Entry:
     kind = KINDS.get(record.type)
     if kind is None:
         raise BackupError(f"“{record.title}” é do tipo “{record.type}”, que o Pig Bot não conhece.")
-    person = record.person.strip() or None
+    person = blank_control_characters(record.person).strip() or None
     if person and kind not in EXPENSE_KINDS:
         translation.warn(f"“{record.title}” não é um gasto, então perde o nome “{person}”.")
         person = None

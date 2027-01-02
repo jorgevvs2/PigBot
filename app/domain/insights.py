@@ -68,9 +68,9 @@ def mood_of(money: MoneyMonth) -> Mood:
 
 
 def daily_amount(balance: Decimal, today: date) -> Decimal:
-    """What can be spent each day until the end of the month, without the cents."""
+    """What can be spent each day until the end of the month, rounded down to whole reais."""
     days = max(1, due_date(first_day(today), 31).day - today.day)
-    return (balance / days).to_integral_value(ROUND_FLOOR)
+    return (balance / days).to_integral_value(ROUND_FLOOR).quantize(ZERO)
 
 
 def find_remarks(

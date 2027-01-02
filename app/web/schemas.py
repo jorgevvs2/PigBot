@@ -41,8 +41,12 @@ Amount = Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=2)]
 AmountOrZero = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
 
 
+def blank_control_characters(text: str) -> str:
+    return "".join(" " if unicodedata.category(char) == "Cc" else char for char in text)
+
+
 def _refuse_control_characters(text: str) -> str:
-    if any(unicodedata.category(character) == "Cc" for character in text):
+    if text != blank_control_characters(text):
         raise ValueError("O texto tem caracteres inválidos.")
     return text
 
@@ -53,10 +57,16 @@ def _refuse_nul(text: str) -> str:
     return text
 
 
+# Only for what a person sends. Texts saved before this rule must still be read.
 ShortText = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=80),
     AfterValidator(_refuse_control_characters),
+]
+# For what comes from a file or a message, where nobody can correct the text.
+CleanText = Annotated[
+    ShortText,
+    BeforeValidator(lambda v: blank_control_characters(v) if isinstance(v, str) else v),
 ]
 Day = Annotated[date, Field(ge=date(2000, 1, 1), le=date(2100, 12, 31))]
 
@@ -152,10 +162,22 @@ class ExpenseIn(EntryBase):
         return self
 
 
-class EntryOut(EntryData):
-    model_config = ConfigDict(from_attributes=True)
+class EntryOut(BaseModel):
+    """What is stored, without the rules of EntryData: older entries may not follow them."""
 
     id: UUID
+    kind: EntryKind
+    description: str
+    category: str
+    payment_method: str | None
+    amount: Decimal
+    start_month: Month
+    day: int
+    total_months: int | None
+    paid_before: int
+    person: str | None
+    occurred_on: date | None
+    saved_from: str | None
     last_month: Month | None
     settled_count: int
 
@@ -429,10 +451,15 @@ class CardCreate(CardIn):
     id: UUID
 
 
-class CardOut(CardIn):
+class CardOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     payment_method: str
+    name: str
+    bank: str
+    color: CardColor
+    closing_day: int | None
+    due_day: int | None
     inactive_since: date | None
 
 

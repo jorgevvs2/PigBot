@@ -14,7 +14,7 @@ from app.parsing.text import (
     installment_value,
     mentions,
 )
-from app.web.schemas import Amount, ShortText
+from app.web.schemas import Amount, CleanText
 
 MAX_INSTALLMENTS = 120
 MAX_BATCH = 8
@@ -86,7 +86,7 @@ class ParsedExpense(BaseModel):
     amount: Amount
     total_months: int | None = Field(ge=2, le=MAX_INSTALLMENTS)
     purchase_date: date
-    person: ShortText | None
+    person: CleanText | None
 
     @property
     def kind(self) -> EntryKind:

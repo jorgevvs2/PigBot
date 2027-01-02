@@ -10,29 +10,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, event, update
 from sqlalchemy.orm import Session
 
-from app.clock import local_today
-from app.main import app
 from app.persistence.models import Reimbursement
-from tests.test_api import month, new_card, payload
+from tests.api_helpers import OCTOBER_18, add, add_card, month, payload
 
-TODAY = date(2026, 10, 18)
-
-
-@pytest.fixture(autouse=True)
-def october_18(client: TestClient) -> None:
-    app.dependency_overrides[local_today] = lambda: TODAY
-
-
-def add(client: TestClient, **changes: Any) -> dict[str, Any]:
-    data = payload(**({"start_month": "2026-10", "amount": "100"} | changes))
-    response = client.post("/api/entries", json=data)
-    assert response.status_code == 201, response.text
-    return data
-
-
-def add_card(client: TestClient, name: str, closing_day: int | None, due_day: int | None) -> None:
-    card = new_card(name, closing_day=closing_day, due_day=due_day)
-    assert client.post("/api/cards", json=card).status_code == 201
+pytestmark = pytest.mark.usefixtures("october_18")
 
 
 def pick(items: list[dict[str, Any]], *names: str) -> list[tuple]:
@@ -300,13 +281,15 @@ def test_receivables(client: TestClient, db: Session) -> None:
 
     old = {"start_month": "2026-08", "person": "Edu"}
     add(client, description="Devendo", **old)
-    refund(add(client, description="Pagou agora", **old), "2026-08", TODAY)
+    refund(add(client, description="Pagou agora", **old), "2026-08", OCTOBER_18)
     refund(add(client, description="Pagou antes", **old), "2026-08", date(2026, 9, 2))
     refund(add(client, description="Não se sabe", **old), "2026-08", None)
     refund(add(client, description="Sem dia", person="Lia"), "2026-10", None)
     add(client, description="Futuro", person="Lia", start_month="2026-11")
     refund(
-        add(client, description="Adiantado", person="Lia", start_month="2026-12"), "2026-12", TODAY
+        add(client, description="Adiantado", person="Lia", start_month="2026-12"),
+        "2026-12",
+        OCTOBER_18,
     )
     add(client, description="Da família")
     add(
@@ -342,7 +325,7 @@ def test_remarks_reach_the_site(client: TestClient) -> None:
     add(client, category="Lazer")
     assert month(client, "2026-10")["remarks"] == [
         {"kind": "over_limit", "category": "Lazer", "amount": "50.00", "month": None},
-        {"kind": "per_day", "category": None, "amount": "100", "month": None},
+        {"kind": "per_day", "category": None, "amount": "100.00", "month": None},
     ]
 
 

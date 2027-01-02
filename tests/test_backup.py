@@ -864,3 +864,19 @@ def test_backup_is_dated_in_brazil(client: TestClient) -> None:
     exported = export(client)
     assert exported["source"]["modified"] == "2026-09-30"
     assert exported["alelo"]["start"] == "2026-09"
+
+
+def test_control_characters_of_a_file_become_spaces(client: TestClient) -> None:
+    saving = {"type": "Aporte", "category": "Carro\tnovo", "savedFrom": "Conta\tdo Itaú"}
+    file = backup(
+        record(person="Ana\nPaula"),
+        record(id="guardado", **saving),
+        goals=[{"id": "g", "title": "Carro\tnovo", "target": 10}],
+    )
+    for _ in range(2):
+        response = send(client, file)
+        assert response.status_code == 200, response.text
+    records = by_id(export(client))
+    assert records["planner-1"]["person"] == "Ana Paula"
+    assert records["guardado"]["savedFrom"] == "Conta do Itaú"
+    assert "Carro novo" in {goal["title"] for goal in export(client)["goals"]}

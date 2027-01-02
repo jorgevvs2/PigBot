@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.cli import set_user
@@ -14,26 +14,16 @@ from app.domain.invoices import UNKNOWN_DAY
 from app.domain.money import money_timeline
 from app.main import app
 from app.persistence import repository
-from app.persistence.models import Card, Entry, InvoicePayment, Reimbursement, Settlement
-
-
-def payload(**changes: Any) -> dict[str, Any]:
-    return {
-        "id": str(uuid4()),
-        "kind": "single",
-        "description": "Mercado da semana",
-        "category": "Mercado",
-        "payment_method": "Pix",
-        "amount": "0.10",
-        "start_month": "2027-01",
-        "day": 10,
-    } | changes
-
-
-def month(client: TestClient, value: str = "2027-01") -> dict[str, Any]:
-    response = client.get(f"/api/months/{value}")
-    assert response.status_code == 200, response.text
-    return response.json()
+from app.persistence.models import (
+    Card,
+    CategoryLimit,
+    Entry,
+    Goal,
+    InvoicePayment,
+    Reimbursement,
+    Settlement,
+)
+from tests.api_helpers import add_card, month, new_card, payload
 
 
 def test_every_private_route_requires_login(anonymous: TestClient) -> None:
@@ -494,11 +484,6 @@ def test_year_has_twelve_months(client: TestClient) -> None:
     assert [m["expenses"] for m in year] == ["0.00"] * 5 + ["0.10"] * 7
 
 
-def new_card(name: str = "Viagens", **changes: Any) -> dict[str, Any]:
-    data = {"name": name, "bank": "Banco", "color": "blue", "closing_day": 12, "due_day": 20}
-    return data | {"id": str(uuid4())} | changes
-
-
 def test_adding_the_same_card_twice_keeps_one(client: TestClient) -> None:
     data = new_card()
     first, second = (client.post("/api/cards", json=data) for _ in range(2))
@@ -653,14 +638,6 @@ def test_entry_created_as_paid_does_not_invent_the_day(client: TestClient, db: S
 
 
 # What the new site sends
-
-
-OCTOBER_18 = date(2026, 10, 18)
-
-
-@pytest.fixture
-def october_18(client: TestClient) -> None:
-    app.dependency_overrides[local_today] = lambda: OCTOBER_18
 
 
 def purchase(**changes: Any) -> dict[str, Any]:
@@ -891,3 +868,93 @@ def test_options_leave_out_every_inactive_card(client: TestClient) -> None:
 
     client.put("/api/cards/Nubank/active", json={"active": True})
     assert "Nubank" in client.get("/api/options").json()["payment_methods"]
+
+
+def store_old_texts(client: TestClient, db: Session) -> None:
+    """Saved before control characters were refused."""
+    add_card(client, "Viagens", 12, 20)
+    db.execute(update(Card).values(name="Via\tgens", bank="Banco\tAzul"))
+    for person in ("Ana\tPaula", "Ana\nPaula"):
+        data = payload(person="x", payment_method="Viagens")
+        assert client.post("/api/entries", json=data).status_code == 201
+        db.execute(update(Entry).where(Entry.person == "x").values(person=person))
+    db.add(Goal(category="Meta: a\tb", name="a\tb"))
+    db.commit()
+    data = payload(kind="contribution", category="Meta: a\tb", saved_from="x")
+    assert client.post("/api/entries", json=data).status_code == 201
+    db.execute(update(Entry).where(Entry.saved_from == "x").values(saved_from="Conta\tAzul"))
+    db.commit()
+
+
+def test_old_texts_with_control_characters_are_still_read(client: TestClient, db: Session) -> None:
+    store_old_texts(client, db)
+    people = {"Ana\tPaula", "Ana\nPaula"}
+
+    for path in ("entries", "cards/Viagens/entries"):
+        entries = client.get(f"/api/{path}").json()
+        assert {entry["person"] for entry in entries} - {None} == people
+    for entry in client.get("/api/entries").json():
+        assert client.get(f"/api/entries/{entry['id']}").json() == entry
+    [card] = client.get("/api/cards").json()
+    assert (card["name"], card["bank"]) == ("Via\tgens", "Banco\tAzul")
+    assert {r["person"] for r in month(client)["receivables"]} == people
+    assert set(client.get("/api/options").json()["people"]) == people
+
+
+@pytest.mark.parametrize("replace", [False, True])
+def test_old_texts_survive_our_own_backup(client: TestClient, db: Session, replace: bool) -> None:
+    store_old_texts(client, db)
+    exported = client.get("/api/backup")
+    assert exported.status_code == 200
+    assert exported.json()["cards"][0]["bank"] == "Banco\tAzul"
+
+    params = {"dry_run": False, "replace": replace}
+    response = client.post("/api/backup", params=params, content=exported.content)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["warnings"] == []
+    entries = client.get("/api/entries").json()
+    assert [e["person"] for e in entries if e["person"]] == ["Ana Paula"] * 2
+    assert [e["saved_from"] for e in entries if e["saved_from"]] == ["Conta Azul"]
+    assert [g["name"] for g in client.get("/api/goals").json()["goals"]].count("a b") == 1
+    [card] = client.get("/api/cards").json()
+    assert (card["name"], card["bank"]) == ("Via gens", "Banco Azul")
+
+
+def test_simultaneous_limits_do_not_conflict(client: TestClient, db: Session) -> None:
+    names = ["Casa", "Mercado", "Transporte", "Lazer", "Pets", "Saúde", "Educação", "Outras"]
+
+    def save(number: int) -> int:
+        order = names if number % 2 else names[::-1]
+        limits = dict.fromkeys(order, str(number + 1))
+        return client.put("/api/limits", json={"limits": limits}).status_code
+
+    def save_one(number: int) -> int:
+        return client.put("/api/limits/Casa", json={"amount": str(number + 1)}).status_code
+
+    for request in (save, save_one):
+        for _ in range(5):
+            db.execute(delete(CategoryLimit))
+            db.commit()
+            with ThreadPoolExecutor(8) as pool:
+                assert set(pool.map(request, range(8))) == {204}
+            limits = {s["limit"] for s in month(client)["spending"]} - {None}
+            assert len(limits) == 1  # Everything from the same request.
+
+
+def test_goal_key_with_a_nul_is_an_unknown_goal(client: TestClient) -> None:
+    saving = {"kind": "contribution", "payment_method": None}
+    for category in ("Meta: a\x00b", "Meta: Inexistente"):
+        response = client.post("/api/entries", json=payload(**saving, category=category))
+        assert response.status_code == 422
+        assert response.json()["detail"] == "Esta meta não existe mais."
+    for path in ("Meta: a%00b", "Meta: Inexistente"):
+        answers = (
+            client.delete(f"/api/goals/{path}"),
+            client.put(f"/api/goals/{path}", json={"name": "X", "target": None}),
+        )
+        for response in answers:
+            assert (response.status_code, response.json()["detail"]) == (
+                404,
+                "Meta não encontrada.",
+            )

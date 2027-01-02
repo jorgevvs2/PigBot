@@ -73,3 +73,15 @@ def test_limits_of_categories_that_are_now_one_add_up() -> None:
     old = {"Moradia": Decimal("1000"), "Energia e água": Decimal("200.50"), "Gatas": Decimal("3")}
 
     assert _merge_limits(old) == {"Casa": Decimal("1200.50"), "Pets": Decimal("3")}
+
+
+def test_control_characters_become_spaces() -> None:
+    sheet = Workbook().active
+    values = ("Janeiro", 5, "x", "Gasto único", None, "Pix", 10, None, None, None, None)
+    for number, person in enumerate(("Ana\tPaula", "Ana\nPaula", "\t")):
+        for column, value in enumerate((*values, person), 2):
+            sheet.cell(11 + number, column, value)
+
+    entries = [entry for entry, _, _ in _read_central(sheet).values()]
+
+    assert [entry.person for entry in entries] == ["Ana Paula", "Ana Paula", None]

@@ -7,11 +7,13 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from app.clock import local_today
 from app.config import Settings
 from app.main import app
 from app.persistence.database import get_db
 from app.persistence.models import Base, Goal, User
 from app.web.auth import hash_password
+from tests.api_helpers import OCTOBER_18
 from tests.ollama_server import serve  # noqa: F401
 from tools.scratch_database import scratch_database
 
@@ -74,3 +76,8 @@ def client(anonymous: TestClient, db: Session, password_hash: str) -> TestClient
     response = anonymous.post("/api/login", json={"username": "ana", "password": PASSWORD})
     assert response.status_code == 200
     return anonymous
+
+
+@pytest.fixture
+def october_18(client: TestClient) -> None:
+    app.dependency_overrides[local_today] = lambda: OCTOBER_18

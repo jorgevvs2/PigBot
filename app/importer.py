@@ -31,7 +31,7 @@ from app.persistence.models import (
     VoucherConfig,
     VoucherCreditRow,
 )
-from app.web.schemas import EntryData
+from app.web.schemas import EntryData, blank_control_characters
 
 FIRST_MONTH = date(2026, 12, 1)
 MONTH_NAMES = (
@@ -76,7 +76,7 @@ def money(value: Any) -> Decimal:
 
 
 def _text(value: Any) -> str | None:
-    return str(value).strip() or None if value is not None else None
+    return blank_control_characters(str(value)).strip() or None if value is not None else None
 
 
 def _reject_unsupported(workbook: Any) -> None:

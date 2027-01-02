@@ -1,12 +1,13 @@
 from collections import Counter
 from datetime import date
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
 from fastapi import Path as PathParam
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app import backup
@@ -127,11 +128,16 @@ def options(db: Db) -> schemas.OptionsOut:
 # Entries
 
 
+def get_by_key[T: Goal | Card](db: Session, table: type[T], key: str, **options: Any) -> T | None:
+    # PostgreSQL refuses a NUL, so nothing stored has it.
+    return None if "\x00" in key else db.get(table, key, **options)
+
+
 def check_goal(db: Session, data: schemas.EntryData) -> None:
     if (
         data.kind in SAVING_KINDS
         and data.category != Category.SAVED_NO_GOAL
-        and db.get(Goal, data.category, with_for_update={"read": True}) is None
+        and get_by_key(db, Goal, data.category, with_for_update={"read": True}) is None
     ):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Esta meta não existe mais.")
 
@@ -393,8 +399,7 @@ def put_voucher_config(data: schemas.VoucherConfigData, db: Db) -> schemas.Vouch
 
 
 def find_card(db: Session, payment_method: str) -> Card:
-    # PostgreSQL refuses a NUL, so no card has it.
-    card = None if "\x00" in payment_method else db.get(Card, payment_method)
+    card = get_by_key(db, Card, payment_method)
     if card is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Cartão não encontrado.")
     return card
@@ -481,12 +486,18 @@ def save_limit(db: Session, category: Category, amount: Decimal | None) -> None:
     if amount is None:
         db.execute(delete(CategoryLimit).filter_by(category=category))
     else:
-        db.merge(CategoryLimit(category=category, amount=amount))
+        statement = insert(CategoryLimit).values(category=category, amount=amount)
+        db.execute(
+            statement.on_conflict_do_update(
+                index_elements=[CategoryLimit.category], set_={"amount": amount}
+            )
+        )
 
 
 @private.put("/limits", status_code=status.HTTP_204_NO_CONTENT)
 def put_limits(data: schemas.LimitsIn, db: Db) -> None:
-    for category, amount in data.limits.items():
+    # Always in the same order, so that two requests never wait for each other.
+    for category, amount in sorted(data.limits.items()):
         save_limit(db, category, amount)
     db.commit()
 
@@ -584,7 +595,7 @@ def delete_goal(category: str, db: Db) -> None:
 
 
 def find_goal(db: Session, category: str) -> Goal:
-    goal = db.get(Goal, category, with_for_update=True)
+    goal = get_by_key(db, Goal, category, with_for_update=True)
     if goal is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Meta não encontrada.")
     return goal
