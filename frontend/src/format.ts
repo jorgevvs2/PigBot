@@ -1,4 +1,5 @@
 import { DEMO, DEMO_TODAY } from "./demo";
+import { roundMoney } from "./money-input";
 
 const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const monthName = new Intl.DateTimeFormat("pt-BR", { month: "long", timeZone: "UTC" });
@@ -72,4 +73,11 @@ export function calendarOf(month: string): { blanks: number; days: string[] } {
     blanks: (new Date(Date.UTC(year, number - 1, 1)).getUTCDay() + 6) % 7,
     days: Array.from({ length }, (_, i) => `${month}-${String(i + 1).padStart(2, "0")}`),
   };
+}
+
+/** What the screens show: whole reais, as in "R$ 1.460" and "− R$ 200". */
+export function formatReais(value: string): string {
+  const whole = roundMoney(value);
+  const reais = Number(whole.replace("-", "")).toLocaleString("pt-BR");
+  return `${whole.startsWith("-") ? "− " : ""}R$\u00a0${reais}`;
 }

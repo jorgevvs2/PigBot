@@ -5,6 +5,15 @@ import "./styles/fonts.css";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/parts.css";
+import "./styles/pieces.css";
+import "./styles/panels.css";
+import "./styles/pigbot.css";
+import "./styles/cards.css";
+import "./styles/home.css";
+import "./styles/ledger.css";
+import "./styles/goals.css";
+import "./styles/year.css";
+import "./styles/empty.css";
 import "./shell/shell.css";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

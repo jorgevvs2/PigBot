@@ -15,6 +15,7 @@ export const ICON_NAMES = [
   "desce",
   "dia",
   "dinheiro",
+  "educacao",
   "energia",
   "escudo",
   "exportar",

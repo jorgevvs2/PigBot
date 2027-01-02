@@ -3,6 +3,7 @@ import {
   addMonths,
   calendarOf,
   dayAndMonth,
+  formatReais,
   monthAndYear,
   monthsBetween,
   parseMoney,
@@ -42,3 +43,9 @@ test("the calendar starts on Monday", () => {
   expect(calendarOf("2028-02").days.at(-1)).toBe("2028-02-29");
   expect(dayAndMonth("2026-12-05")).toBe("5 de dez");
 });
+
+test.each([
+  ["1460.00", "R$\u00a01.460"],
+  ["-200.50", "− R$\u00a0201"],
+  ["0.00", "R$\u00a00"],
+])("%s is shown in whole reais as %s", (value, text) => expect(formatReais(value)).toBe(text));
