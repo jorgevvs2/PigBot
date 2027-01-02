@@ -93,10 +93,12 @@ def test_extremes_ignore_the_current_month() -> None:
         assert result.cheapest == (date(2026, 4, 1), 200)
 
 
-def test_extremes_need_a_closed_month() -> None:
+def test_extremes_need_two_closed_months() -> None:
     result = overview([entry("single", "90", "2026-10")])
     assert (result.most_expensive, result.cheapest) == (None, None)
-    assert result.average == 9
+    assert result.average == 90
+    result = overview([entry("single", "90", "2026-08"), entry("single", "90", "2026-10")])
+    assert (result.most_expensive, result.cheapest) == (None, None)
 
 
 def test_january_has_one_month() -> None:
@@ -113,15 +115,57 @@ def test_january_has_one_month() -> None:
     assert amounts(group(result, "income")) == (0, 3000, 36_000)
 
 
-def test_past_year_has_twelve_months() -> None:
+def test_past_year_counts_from_its_first_record() -> None:
     result = overview([entry("single", "120", "2025-12"), entry("fixed", "12", "2025-07")], 2025)
 
-    assert (result.spent, result.average, result.balance) == (192, 16, -192)
+    assert (result.spent, result.average, result.balance) == (192, 32, -192)
     assert {m.state for m in result.months} == {"closed"}
     assert result.most_expensive == (date(2025, 12, 1), 132)
     assert result.cheapest == (date(2025, 7, 1), 12)
     assert result.upcoming == []
-    assert amounts(group(result, "other")) == (72, 6, 72)
+    assert amounts(group(result, "other")) == (72, 12, 72)
+
+    # Records from an earlier year: it is full from January.
+    result = overview([entry("single", "1", "2024-12"), entry("single", "120", "2025-12")], 2025)
+    assert result.average == 10
+
+
+def test_year_with_only_its_last_month() -> None:
+    entries = [
+        salary("6000", "2026-12"),
+        entry("fixed", "1200", "2026-12", "Aluguel", category="Casa"),
+        entry("installment", "300", "2026-12", total_months=5),
+        entry("single", "900", "2026-12", category="Mercado"),
+        entry("income", "50", "2026-12"),
+    ]
+    for today in (date(2026, 12, 31), date(2027, 1, 1)):
+        result = overview(entries, today=today)
+        assert (result.average, result.installments_average) == (2400, 300)
+        assert {c.category: c.monthly for c in result.categories} == {
+            "Casa": 1200,
+            "Mercado": 900,
+            "Outras": 300,
+        }
+        lines = {line.name: line.monthly for g in result.groups for line in g.lines}
+        assert lines == {"Caio": 6000, "Dinheiro extra": 50, "Aluguel": 1200, "Parcelas": 300}
+        assert (result.most_expensive, result.cheapest) == (None, None)
+
+
+@pytest.mark.parametrize("start", ["2026-09", "2026-10"])
+def test_salary_that_starts_during_the_year(start: str) -> None:
+    entries = [salary("3000"), salary("2400", start, "Ana", day=20)]
+    arrived = 2400 if start == "2026-09" else 0
+    for day, until_today in ((18, arrived), (20, arrived + 2400)):
+        result = overview(entries, today=date(2026, 10, day))
+        line = group(result, "income").lines[1]
+        assert (line.name, line.until_today, line.monthly) == ("Ana", until_today, 2400)
+
+
+def test_expense_that_ended_keeps_its_amount() -> None:
+    gym = entry("fixed", "90", "2026-01", "Academia", total_months=6)
+    result = overview([gym, salary("3000")])
+    assert amounts(group(result, "other")) == (540, 90, 540)
+    assert result.average == 54
 
 
 def test_future_year_has_no_average_nor_extremes() -> None:
@@ -166,7 +210,7 @@ def test_voucher_is_shown_but_not_added() -> None:
         ("Vale-alimentação", "vale", True),
     ]
     # The credit of October comes on the 20th.
-    assert amounts(income.lines[1]) == (8 * 600 + 900, D("570"), 11 * 600 + 900)
+    assert amounts(income.lines[1]) == (8 * 600 + 900, D("633.33"), 11 * 600 + 900)
     assert amounts(income) == (30_000, 3000, 36_000)
     assert result.received == 30_000
     assert result.spent == 0
@@ -265,6 +309,26 @@ def test_line_that_has_not_come_uses_the_amount_of_the_entry() -> None:
     ]
 
 
+def test_extra_money_is_not_monthly_before_it_comes() -> None:
+    bonus = entry("income", "5000", "2026-12")
+    income = group(overview([salary("3000"), bonus]), "income")
+    assert amounts(income.lines[1]) == (0, 0, 5000)
+    assert income.monthly == 3000
+
+
+def test_same_name_at_the_same_time_is_two_lines() -> None:
+    first = salary("3000", name="Salário")
+    first.total_months = 9
+    raised = salary("3300", "2026-10", name="Salário")
+    second = salary("2000", name="salario")
+    for entries in ([first, raised, second], [second, raised, first]):
+        lines = group(overview(entries), "income").lines
+        assert [(line.name, *amounts(line)) for line in lines] == [
+            ("Salário", 30_300, 3030, 36_900),
+            ("salario", 20_000, 2000, 24_000),
+        ]
+
+
 def test_same_name_is_one_line() -> None:
     before = entry("fixed", "100", "2026-01", "agua ", category="Casa", total_months=6)
     now = entry("fixed", "120", "2026-07", "Água", category="Casa")
@@ -285,7 +349,8 @@ def test_categories() -> None:
     spent = {"Pets": "100", "Mercado": "100", "Casa": "100.01", "Lazer": "0.01"}
     entries = [entry("single", v, "2026-03", category=c) for c, v in spent.items()]
     for order in (entries, entries[::-1]):
-        result = overview([*order, entry("single", "9", "2026-11", category="Saúde")])
+        future = entry("single", "9", "2026-11", category="Saúde")
+        result = overview([*order, future, salary("1")])
         assert [(c.category, c.total, c.percent, c.monthly) for c in result.categories] == [
             ("Casa", D("100.01"), 34, D("10.00")),
             ("Mercado", 100, 33, 10),
@@ -316,6 +381,8 @@ def test_shares_add_up_to_100(values: list[int], expected: list[int]) -> None:
         ("Energia elétrica", "Casa", "energia"),
         ("Agua", "Casa", "agua"),
         ("Internet/fibra", "Casa", "internet"),
+        ("Wi-Fi", "Casa", "internet"),
+        ("Água-luz", "Casa", "energia"),
         ("Academia", "Saúde", "academia"),
         ("Netflix", "Lazer", "tv"),
         ("Aguardente", "Lazer", "lazer"),

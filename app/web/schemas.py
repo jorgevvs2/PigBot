@@ -418,7 +418,7 @@ class YearAmounts(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     until_today: Decimal
-    monthly: Decimal  # The amount of the entry when nothing has come yet.
+    monthly: Decimal  # When nothing has come yet, the amount of the entry. Zero for extra money.
     until_december: Decimal
 
 
@@ -467,7 +467,7 @@ class YearOverviewOut(BaseModel):
     balance: Decimal
     average: Decimal
     installments_average: Decimal
-    # Of closed months with expenses. None when there is none.
+    # Of closed months with expenses. None when there are not two to compare.
     most_expensive: MonthAmountOut | None
     cheapest: MonthAmountOut | None
     installment_share: int

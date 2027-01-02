@@ -4,7 +4,7 @@ import re
 import unicodedata
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
@@ -151,7 +151,9 @@ def _plain(text: str) -> str:
 
 
 def expense_icon(description: str, category: str) -> str:
-    words = set(re.findall(r"\w+", _plain(description)))
+    text = _plain(description)
+    # "Wi-Fi" is one word, and "água-luz" is two.
+    words = {*re.findall(r"\w+", text), *re.findall(r"\w+", text.replace("-", ""))}
     for icon, known in _WORD_ICONS.items():
         if words.intersection(known):
             return icon
@@ -185,46 +187,96 @@ def _committed(money: MoneyMonth) -> Decimal:
 
 
 class _Tally:
-    """A line while the year is read, from January to December."""
+    """A line while its entries are read."""
 
-    def __init__(self) -> None:
-        self.name = self.icon = ""
-        self.until_today = self.until_december = self.first = ZERO
-        self.first_month: date | None = None
-
-    def add(self, name: str, icon: str, month: date, amount: Decimal, counts: bool) -> None:
-        # The newest entry names the line.
+    def __init__(self, name: str, icon: str) -> None:
         self.name, self.icon = name.strip(), icon
-        self.until_december += amount
-        if counts:
-            self.until_today += amount
-        if self.first_month in (None, month):
-            self.first_month = month
-            self.first += amount
+        self.expected: dict[date, Decimal] = defaultdict(lambda: ZERO)
+        self.came: dict[date, Decimal] = defaultdict(lambda: ZERO)
 
-    def line(self, elapsed: int, *, separate: bool = False) -> Line:
-        average = _per_month(self.until_today, elapsed)
+    def add(self, month: date, amount: Decimal, came: bool) -> None:
+        self.expected[month] += amount
+        if came:
+            self.came[month] += amount
+
+    def line(self, elapsed: int | None = None, *, separate: bool = False) -> Line:
+        """Without the elapsed months, it has its own: from the first to the last that came."""
+        until_today = sum(self.came.values(), ZERO)
+        if not self.came:
+            monthly = self.expected[min(self.expected)]
+        else:
+            own = months_between(min(self.came), max(self.came)) + 1
+            monthly = _per_month(until_today, elapsed or own)
         return Line(
             name=self.name,
             icon=self.icon,
-            until_today=self.until_today,
-            monthly=average if self.until_today else self.first,
-            until_december=self.until_december,
+            until_today=until_today,
+            monthly=monthly,
+            until_december=sum(self.expected.values(), ZERO),
             separate=separate,
         )
 
 
-def _place(entry: EntryLike) -> tuple[GroupKey, int, str, str]:
-    """Its group, and the position, the name and the icon of its line there."""
-    name = entry.description
-    if entry.kind in INCOME_KINDS:
-        if is_salary(entry):
-            return GroupKey.INCOME, 0, name, "trabalho"
-        return GroupKey.INCOME, 1, "Dinheiro extra", "dinheiro"
-    if entry.kind is EntryKind.INSTALLMENT:
-        return GroupKey.OTHER, 0, "Parcelas", "parcelas"
-    group = GroupKey.HOME if entry.category == Category.HOME else GroupKey.OTHER
-    return group, 1, name, expense_icon(name, entry.category)
+type _Scheduled = tuple[EntryLike, list[date]]  # An entry and its months in the year.
+
+
+def _without_overlap(entries: Iterable[_Scheduled]) -> list[list[_Scheduled]]:
+    """The entries of each line. Two that share a month are never together."""
+    # When two end and two begin, the larger one goes on with the larger one.
+    ordered = sorted(entries, key=lambda item: (item[1][0], -item[0].amount, str(item[0].id)))
+    lines: list[list[_Scheduled]] = []
+    for entry, its_months in ordered:
+        line = next((line for line in lines if line[-1][1][-1] < its_months[0]), None)
+        if line is None:
+            lines.append(line := [])
+        line.append((entry, its_months))
+    return lines
+
+
+def _tally(name: str, icon: str, entries: Iterable[_Scheduled], today: date) -> _Tally:
+    tally = _Tally(name, icon)
+    for entry, its_months in entries:
+        for month in its_months:
+            tally.add(month, entry.amount, already_counts(entry, month, today))
+    return tally
+
+
+def _named_lines(entries: Iterable[_Scheduled], today: date) -> list[Line]:
+    """One for each salary or fixed expense. From the largest until December, then by name."""
+    by_name: dict[str, list[_Scheduled]] = defaultdict(list)
+    for item in entries:
+        by_name[_plain(item[0].description)].append(item)
+    lines = []
+    for _, same_name in sorted(by_name.items()):
+        for together in _without_overlap(same_name):
+            newest = together[-1][0]
+            income = newest.kind in INCOME_KINDS
+            icon = "trabalho" if income else expense_icon(newest.description, newest.category)
+            lines.append(_tally(newest.description, icon, together, today).line())
+    return sorted(lines, key=lambda line: -line.until_december)
+
+
+def _extra_lines(entries: list[_Scheduled], elapsed: int, today: date) -> list[Line]:
+    if not entries:
+        return []
+    line = _tally("Dinheiro extra", "dinheiro", entries, today).line(elapsed)
+    # It comes once, so before its day it is not an amount of every month.
+    return [line if line.until_today else replace(line, monthly=ZERO)]
+
+
+def _voucher_lines(
+    voucher: tuple[VoucherRules, Mapping[date, VoucherCredit]] | None,
+    months: Sequence[date],
+    today: date,
+) -> list[Line]:
+    if voucher is None:
+        return []
+    rules, credits = voucher
+    tally = _Tally("Vale-alimentação", "vale")
+    for month in months:
+        if month >= rules.start_month:
+            tally.add(month, *voucher_credit(rules, credits, month, today))
+    return [tally.line(separate=True)] if any(tally.expected.values()) else []
 
 
 def _groups(
@@ -234,43 +286,38 @@ def _groups(
     elapsed: int,
     today: date,
 ) -> list[Group]:
-    """Salaries, extra money and the voucher; the installments before the other expenses.
+    """Salaries, extra money and the voucher; the installments before the other expenses."""
+    salaries: list[_Scheduled] = []
+    extra: list[_Scheduled] = []
+    installments: list[_Scheduled] = []
+    home: list[_Scheduled] = []
+    other: list[_Scheduled] = []
+    for entry in entries:
+        its_months = [month for month in months if counted_occurrence(entry, month) is not None]
+        if not its_months:
+            continue
+        if entry.kind in INCOME_KINDS:
+            (salaries if is_salary(entry) else extra).append((entry, its_months))
+        elif entry.kind is EntryKind.INSTALLMENT:
+            installments.append((entry, its_months))
+        elif entry.kind is EntryKind.FIXED:
+            (home if entry.category == Category.HOME else other).append((entry, its_months))
 
-    Among themselves, from the largest until December, then by name.
-    """
-    shown = [
-        entry
-        for entry in entries
-        if entry.kind in INCOME_KINDS or entry.kind in (EntryKind.FIXED, EntryKind.INSTALLMENT)
+    plans = (
+        [_tally("Parcelas", "parcelas", installments, today).line(elapsed)] if installments else []
+    )
+    return [
+        Group(
+            GroupKey.INCOME,
+            [
+                *_named_lines(salaries, today),
+                *_extra_lines(extra, elapsed, today),
+                *_voucher_lines(voucher, months, today),
+            ],
+        ),
+        Group(GroupKey.HOME, _named_lines(home, today)),
+        Group(GroupKey.OTHER, [*plans, *_named_lines(other, today)]),
     ]
-    tallies: dict[GroupKey, dict[tuple[int, str], _Tally]] = {
-        key: defaultdict(_Tally) for key in GroupKey
-    }
-    for month in months:
-        for entry in shown:
-            if counted_occurrence(entry, month) is not None:
-                group, position, name, icon = _place(entry)
-                tallies[group][position, _plain(name)].add(
-                    name, icon, month, entry.amount, already_counts(entry, month, today)
-                )
-
-    groups = []
-    for key, found in tallies.items():
-        ordered = sorted(
-            found.items(), key=lambda item: (item[0][0], -item[1].until_december, item[0][1])
-        )
-        groups.append(Group(key, [tally.line(elapsed) for _, tally in ordered]))
-
-    if voucher:
-        rules, credits = voucher
-        tally = _Tally()
-        for month in months:
-            if month >= rules.start_month:
-                amount, received = voucher_credit(rules, credits, month, today)
-                tally.add("Vale-alimentação", "vale", month, amount, received)
-        if tally.until_december:
-            groups[0].lines.append(tally.line(elapsed, separate=True))
-    return groups
 
 
 def _categories(months: Iterable[MoneyMonth], elapsed: int) -> list[YearCategory]:
@@ -304,7 +351,6 @@ def year_overview(
     """The totals stop today. The lists are empty when no entry counts in the year."""
     current = first_day(today)
     months = [date(year, number, 1) for number in range(1, 13)]
-    elapsed = max(0, min(12, months_between(months[0], current) + 1))
     # After today or, for a future year, from its January. A past year has none.
     before = max(current, add_months(months[0], -1))
     upcoming = [add_months(before, number) for number in range(1, NEXT_MONTHS + 1)]
@@ -317,7 +363,9 @@ def year_overview(
         return timeline.get(month) or empty_month(month, today)
 
     monies = [money_of(month) for month in months]
-    passed = monies[:elapsed]
+    passed = [money for money in monies if money.month <= current]
+    # Months before the first record would only lower the averages.
+    elapsed = sum(money.month in timeline for money in passed)
     spent = sum((money.spent for money in passed), ZERO)
     installments = sum((money.installments for money in passed), ZERO)
     closed = [
@@ -325,6 +373,8 @@ def year_overview(
         for money in passed
         if money.month < current and money.spent
     ]
+    if len(closed) < 2:
+        closed = []  # Nothing to compare.
     empty = not any(
         counted_occurrence(entry, month) is not None for entry in entries for month in months
     )
