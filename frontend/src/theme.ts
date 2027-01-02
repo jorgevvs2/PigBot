@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { motionAllowed } from "./motion";
 
 const KEY = "pigbot-theme";
 type Theme = "claro" | "escuro";
@@ -37,15 +38,33 @@ export function startTheme() {
   device.addEventListener("change", follow);
 }
 
-/** The origin is the button: the new color will open in a circle from it. */
-export function toggleTheme(_origin: DOMRect) {
-  chosen = isDark() ? "claro" : "escuro";
+/** The new color opens in a circle from the button. */
+export function toggleTheme(button: DOMRect) {
+  const theme: Theme = isDark() ? "claro" : "escuro";
+  chosen = theme;
   try {
     localStorage.setItem(KEY, chosen);
   } catch {
     // The choice just does not survive a reload.
   }
-  apply(chosen);
+  if (!("startViewTransition" in document) || !motionAllowed()) return apply(theme);
+  const x = button.left + button.width / 2;
+  const y = button.top + button.height / 2;
+  const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  document
+    .startViewTransition(() => apply(theme))
+    .ready.then(() =>
+      document.documentElement.animate(
+        { clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+        {
+          duration: 750,
+          easing: "cubic-bezier(0.5, 0, 0.2, 1)",
+          pseudoElement: "::view-transition-new(root)",
+        },
+      ),
+    )
+    // A second click interrupts it, and the theme is changed all the same.
+    .catch(() => {});
 }
 
 function subscribe(listener: () => void) {

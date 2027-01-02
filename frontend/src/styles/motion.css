@@ -1,0 +1,274 @@
+/* What moves on every page. */
+
+.letra,
+.porco,
+.olho {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.jump .letra {
+  animation: letter-jump 0.5s calc(var(--i) * 45ms) var(--sai);
+}
+
+.jump .porco {
+  animation: pig-turn 0.75s cubic-bezier(0.3, 0.1, 0.2, 1);
+}
+
+.jump .olho {
+  animation: blink 0.28s 0.5s;
+}
+
+@media (hover: hover) {
+  .logo:not(.jump):hover .olho {
+    animation: blink 0.28s;
+  }
+}
+
+@keyframes letter-jump {
+  35% {
+    transform: translateY(-22%);
+  }
+
+  65% {
+    transform: translateY(4%);
+  }
+}
+
+@keyframes pig-turn {
+  45% {
+    transform: translateY(-16%) rotate(200deg) scale(1.12);
+  }
+
+  80% {
+    transform: rotate(360deg) scale(1.1, 0.88);
+  }
+
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes blink {
+  50% {
+    transform: scaleY(0.1);
+  }
+}
+
+/* Opening */
+
+.splash {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: clip;
+  background: #0b2a2c;
+  color: #e9f6f7;
+}
+
+.splash span {
+  display: block;
+  width: min(420px, 64vw);
+  transform-origin: 0 0;
+}
+
+.splash svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+.splash .letra {
+  animation: letter-arrive 0.42s calc(var(--i) * 30ms) var(--mola) backwards;
+}
+
+.splash .porco {
+  animation: pig-roll 0.62s cubic-bezier(0.25, 0.6, 0.3, 1) backwards;
+}
+
+.splash .olho {
+  animation: blink 0.16s 0.5s;
+}
+
+.splash.flying {
+  background: transparent;
+  color: var(--forte);
+  pointer-events: none;
+  transition:
+    background-color 0.3s,
+    color 0.34s;
+}
+
+[data-tema="escuro"] .splash.flying {
+  color: #e9f6f7;
+}
+
+@keyframes letter-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(120%);
+  }
+}
+
+@keyframes pig-roll {
+  from {
+    transform: translateX(-340%) rotate(-540deg);
+  }
+
+  78% {
+    transform: translateX(0) rotate(0);
+  }
+
+  88% {
+    transform: scale(1.12, 0.86);
+  }
+}
+
+/* Changing pages */
+
+main {
+  transition:
+    opacity 0.15s,
+    translate 0.15s;
+}
+
+main.leaving {
+  opacity: 0;
+  translate: 0 -10px;
+}
+
+/* Theme: theme.ts opens the circle. */
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+/* Back to the top */
+
+.back-to-top .ring {
+  position: absolute;
+  inset: 0;
+  rotate: -90deg;
+}
+
+.ring circle {
+  fill: none;
+  stroke: var(--sobreForte);
+  stroke-opacity: 0.22;
+  stroke-width: 4;
+}
+
+.ring .read {
+  stroke-dasharray: 100;
+  stroke-dashoffset: calc(100 - var(--read, 0));
+  stroke-linecap: round;
+  stroke-opacity: 1;
+}
+
+.arrows {
+  position: relative;
+  overflow: hidden;
+  width: 28px;
+  height: 28px;
+}
+
+.arrows .symbol {
+  position: absolute;
+  inset: 0;
+}
+
+.arrows .symbol + .symbol {
+  translate: 0 130%;
+}
+
+@media (hover: hover) {
+  .back-to-top:hover .symbol {
+    translate: 0 -130%;
+    transition: translate 0.35s var(--sai);
+  }
+
+  .back-to-top:hover .symbol + .symbol {
+    translate: 0;
+  }
+}
+
+/* Loading */
+
+.skeleton {
+  --osso: #b3d9dd;
+  --osso2: #dcf0f2;
+
+  animation: skeleton-in 0.3s;
+}
+
+[data-tema="escuro"] .skeleton {
+  --osso: #22595c;
+  --osso2: #327478;
+}
+
+.skeleton-row {
+  display: flex;
+  gap: 24px;
+}
+
+.skeleton-row + .skeleton-row {
+  margin-top: 20px;
+}
+
+.skeleton i {
+  flex: 0 1 0;
+  border-radius: 14px;
+  background: linear-gradient(100deg, var(--osso) 35%, var(--osso2) 50%, var(--osso) 65%) fixed 0 0 /
+    220vw 100%;
+  animation: skeleton-shine 1.5s linear infinite;
+}
+
+.skeleton .line {
+  border-radius: 8px;
+}
+
+.skeleton .pill {
+  border-radius: 40px;
+}
+
+.skeleton .window {
+  flex: none;
+  aspect-ratio: 284 / 310;
+  border-radius: 50% 50% 20% 20% / 46% 46% 18% 18%;
+}
+
+@media (max-width: 819px) {
+  .skeleton-row {
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .skeleton i {
+    flex: none;
+    max-width: 100%;
+  }
+
+  .skeleton .window {
+    align-self: center;
+  }
+}
+
+@keyframes skeleton-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes skeleton-shine {
+  from {
+    background-position: 110vw 0;
+  }
+
+  to {
+    background-position: -110vw 0;
+  }
+}

@@ -76,8 +76,10 @@ export function LedgerPage({ month, data, cards }: Props) {
     view === "calendario" || view === "lista" ? view : narrowed ? "lista" : "calendario";
 
   function change(edit: (next: URLSearchParams) => URLSearchParams | void, replace = false) {
+    const before = latest.current.toString();
     const next = new URLSearchParams(latest.current);
     latest.current = edit(next) ?? next;
+    if (latest.current.toString() === before) return;
     setParams(latest.current, { replace, preventScrollReset: true });
   }
   const setTab = (value: Tab) =>

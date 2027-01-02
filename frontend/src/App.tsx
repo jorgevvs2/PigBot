@@ -1,6 +1,6 @@
 import type { UseQueryResult } from "@tanstack/react-query";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Navigate, Route, Routes, useLocation, useNavigationType, useParams } from "react-router";
+import { useEffect, useState, type ReactNode } from "react";
+import { Navigate, Route, Routes, useLocation, useParams } from "react-router";
 import {
   useGet,
   type ApiError,
@@ -11,13 +11,11 @@ import {
   type User,
   type YearOverview,
 } from "./api";
-import { CheckBurst } from "./components/CheckBurst";
-import { Loading } from "./components/Loading";
-import { Splash } from "./components/Splash";
 import { DEMO, REPOSITORY } from "./demo";
 import { currentMonth } from "./format";
 import { isBrandNew } from "./empty";
-import { useArrivals } from "./motion";
+import { startSmoothScroll } from "./motion/smooth-scroll";
+import { usePageChange } from "./motion/usePageChange";
 import { CardsPage } from "./pages/cards/CardsPage";
 import { GoalsPage } from "./pages/goals/GoalsPage";
 import { BrandNewHome } from "./pages/home/BrandNewHome";
@@ -35,39 +33,39 @@ import { Footer } from "./shell/Footer";
 import { Header } from "./shell/Header";
 import { MobileNav } from "./shell/MobileNav";
 import type { MoreItem } from "./shell/MoreMenu";
+import { Splash } from "./shell/Splash";
 import { LoadError, OldDataNotice } from "./ui/LoadError";
+import { Skeleton } from "./ui/Skeleton";
 import { Toast } from "./ui/Toast";
 
 export function App() {
+  useEffect(startSmoothScroll, []);
+  return (
+    <>
+      <Entrance />
+      <Splash />
+    </>
+  );
+}
+
+function Entrance() {
   const user = useGet<User>("me");
 
   // A lost connection does not take the person out of the site.
   if (user.data && user.error?.status !== 401) return <Site />;
   if (user.error?.status === 401) return <LoginPage />;
   if (user.error) return <LoadError error={user.error} onRetry={() => void user.refetch()} />;
-  return (
-    <div className="legacy legacy-screen">
-      <Loading />
-    </div>
-  );
+  return <Skeleton />;
 }
 
 function Site() {
   const [panel, setPanel] = useState<"import" | "export" | "signout" | null>(null);
   const closePanel = () => setPanel(null);
-  const main = useRef<HTMLElement>(null);
   const { pathname, search } = useLocation();
-  const navigation = useNavigationType();
+  const { shown, leaving } = usePageChange();
   const page = pageOf(pathname) ?? "";
   const month = monthOf(pathname, search);
-  useArrivals(main);
-
-  const shown = useRef(page);
-  useLayoutEffect(() => {
-    // When going back, the browser restores the place.
-    if (shown.current !== page && navigation !== "POP") scrollTo(0, 0);
-    shown.current = page;
-  }, [page, navigation]);
+  const shownMonth = monthOf(shown.pathname, shown.search);
 
   const more: MoreItem[] = [
     {
@@ -101,14 +99,14 @@ function Site() {
           Demonstração com dados fictícios. <a href={REPOSITORY}>Ver o projeto no GitHub</a>
         </p>
       )}
-      <main ref={main} tabIndex={-1}>
-        <Routes>
+      <main className={leaving ? "leaving" : undefined} tabIndex={-1}>
+        <Routes location={shown}>
           <Route path="/mes/:month" element={<MonthPage page="" />} />
           <Route path="/mes/:month/movimentacoes" element={<MonthPage page="movimentacoes" />} />
           <Route path="/mes/:month/:section" element={<OldAddress />} />
-          <Route path="/cartoes/:card?" element={<Cards month={month} />} />
+          <Route path="/cartoes/:card?" element={<Cards month={shownMonth} />} />
           <Route path="/metas" element={<Goals />} />
-          <Route path="/ano" element={<Year month={month} />} />
+          <Route path="/ano" element={<Year month={shownMonth} />} />
           <Route path="*" element={<Navigate to={pathOf(currentMonth(), "")} replace />} />
         </Routes>
       </main>
@@ -119,10 +117,6 @@ function Site() {
       {panel === "export" && <ExportPanel onClose={closePanel} />}
       {panel === "signout" && <SignOutPanel onClose={closePanel} />}
       <Toast />
-      <div className="legacy">
-        <CheckBurst />
-        <Splash />
-      </div>
     </PanelHost>
   );
 }
@@ -156,11 +150,7 @@ function Loaded({ queries, children }: { queries: Query[]; children: () => React
     );
   }
   if (failed.length) return <LoadError error={failed[0]!.error} onRetry={retry} />;
-  return (
-    <div className="legacy">
-      <Loading />
-    </div>
-  );
+  return <Skeleton />;
 }
 
 function Home({ month }: { month: string }) {

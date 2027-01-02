@@ -4,7 +4,6 @@ import { countUp } from "./motion/animate";
 afterEach(() => vi.unstubAllGlobals());
 
 test("with reduced motion, the number is ready in the first call", () => {
-  vi.stubGlobal("document", { documentElement: { classList: { contains: () => false } } });
   vi.stubGlobal("matchMedia", () => ({ matches: true }));
   const show = vi.fn();
   const onEnd = vi.fn();

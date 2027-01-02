@@ -10,9 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@fontsource-variable/dm-sans": "^6.0.2",
     "@fontsource-variable/figtree": "^6.0.1",
-    "@fontsource-variable/nunito": "^6.0.2",
     "@fontsource/bitcount-prop-single": "^6.0.2",
     "@tanstack/react-query": "^5.109.0",
     "react": "^19.3.1",

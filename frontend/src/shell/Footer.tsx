@@ -6,7 +6,7 @@ export function Footer({ month }: { month: string }) {
   return (
     <footer className="site-footer">
       <div>
-        <Logo month={month} />
+        <Logo month={month} wait={520} />
         <p className="slogan">O porquinho que cuida do dinheiro da casa.</p>
       </div>
       <nav aria-label="Páginas, no rodapé">

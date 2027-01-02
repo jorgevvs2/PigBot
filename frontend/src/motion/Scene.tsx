@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { motionAllowed } from "../motion";
+import { opened } from "./opening";
 
 /** True when the part is on the screen, so its numbers and charts may start. */
 const Arrived = createContext(true);
@@ -37,8 +38,13 @@ export function Scene({ name, as: Tag = "section", className = "", label, childr
       (entries) => entries.some((entry) => entry.isIntersecting) && setArrived(true),
       { rootMargin: matchMedia("(max-width: 819px)").matches ? "0px 0px -16%" : "0px 0px -3%" },
     );
-    eye.observe(ref.current!);
-    return () => eye.disconnect();
+    const part = ref.current!;
+    let gone = false;
+    void opened.then(() => !gone && eye.observe(part));
+    return () => {
+      gone = true;
+      eye.disconnect();
+    };
   }, [arrived, name]);
 
   useLayoutEffect(() => {

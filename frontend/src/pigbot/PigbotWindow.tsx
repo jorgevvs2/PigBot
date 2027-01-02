@@ -1,6 +1,6 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react";
 import drawing from "../assets/pigbot/ceu-da-janela.svg?raw";
-import { MOTION_CHANGED, motionAllowed } from "../motion";
+import { motionAllowed } from "../motion";
 import { animate, linear } from "../motion/animate";
 import { createPig, type Pig } from "./engine";
 import type { Mood } from "./moods";
@@ -95,7 +95,6 @@ export function PigbotWindow({ ref, mood = "calm", gauge }: Props) {
     update();
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
     reduced.addEventListener("change", update);
-    addEventListener(MOTION_CHANGED, update);
     document.addEventListener("visibilitychange", update);
     addEventListener("pointermove", follow);
     addEventListener("pointerdown", follow);
@@ -109,7 +108,6 @@ export function PigbotWindow({ ref, mood = "calm", gauge }: Props) {
       one.landCoins();
       eye.disconnect();
       reduced.removeEventListener("change", update);
-      removeEventListener(MOTION_CHANGED, update);
       document.removeEventListener("visibilitychange", update);
       removeEventListener("pointermove", follow);
       removeEventListener("pointerdown", follow);

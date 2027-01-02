@@ -1,8 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { request, type ApiError } from "../api";
-import drawing from "../assets/logo/pigbot-horizontal.svg?raw";
 import { PigbotWindow } from "../pigbot/PigbotWindow";
+import { LOGO } from "../shell/logo-drawing";
 import { usePhone } from "../ui/phone";
 
 const WRONG = "Usuário ou senha não conferem. Tente de novo.";
@@ -57,7 +57,7 @@ export function LoginPage() {
           className="logo"
           role="img"
           aria-label="Pigbot"
-          dangerouslySetInnerHTML={{ __html: drawing }}
+          dangerouslySetInnerHTML={{ __html: LOGO }}
         />
         <h1>Entrar</h1>
         <div className="field">
