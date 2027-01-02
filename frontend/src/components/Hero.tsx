@@ -5,11 +5,10 @@ interface Props {
   eyebrow: string;
   title: ReactNode;
   text?: ReactNode;
-  children?: ReactNode;
 }
 
 /** Pink banner that opens every page. */
-export function Hero({ eyebrow, title, text, children }: Props) {
+export function Hero({ eyebrow, title, text }: Props) {
   return (
     <header className="hero">
       <Wave className="hero-wave" />
@@ -22,7 +21,6 @@ export function Hero({ eyebrow, title, text, children }: Props) {
         </p>
         <h1>{title}</h1>
         {text && <p className="hero-text">{text}</p>}
-        {children && <div className="hero-actions">{children}</div>}
       </div>
     </header>
   );

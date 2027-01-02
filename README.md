@@ -229,6 +229,12 @@ uv run python -m http.server 8080 --directory frontend/dist-demo
 | `tools/` | Gerador dos dados da demonstração |
 | `migrations/` | Migrações do Alembic |
 
+## Direitos
+
+Este repositório é público, mas a arte dele não é livre. O porquinho, a logo e as ilustrações são de Sâmylla Mariano da Silva, com todos os direitos reservados. Nenhuma licença de código se aplica a eles: não copie, não altere e não use em outro projeto sem autorização. Eles estão em `frontend/src/assets/` (pastas `cartoes/`, `estampa/`, `logo/` e `pigbot/`) e em `frontend/public/icon.svg`.
+
+Os ícones de interface, em `frontend/src/assets/icones/`, são Material Symbols Rounded, do Google (licença Apache 2.0). As fontes Figtree, Boldonse e Bitcount Prop Single estão no Google Fonts.
+
 ## Decisões
 
 As decisões ficam em [docs/decisions/](docs/decisions/) e o desenho desta versão, em [docs/superpowers/specs/](docs/superpowers/specs/).

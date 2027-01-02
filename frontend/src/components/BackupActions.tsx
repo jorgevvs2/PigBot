@@ -3,8 +3,8 @@ import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useNavigate } from "react-router";
 import { downloadBackup, request } from "../api";
 import { currentMonth } from "../format";
+import { pathOf } from "../routes";
 import { Dialog } from "./Dialog";
-import { Icon } from "./Icon";
 import { showToast } from "./Toast";
 
 interface ImportResult {
@@ -27,7 +27,8 @@ function count(amount: number, one: string, many: string): string {
   return `${amount} ${amount === 1 ? one : many}`;
 }
 
-export function BackupActions() {
+/** What the menu "Mais" does with backups. The parts must stay on the page for it to work. */
+export function useBackupActions() {
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<Blob | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -42,6 +43,7 @@ export function BackupActions() {
   }
 
   async function save() {
+    if (exporting) return;
     setExporting(true);
     try {
       await downloadBackup();
@@ -53,16 +55,8 @@ export function BackupActions() {
     }
   }
 
-  return (
+  const parts = (
     <>
-      <button onClick={() => input.current?.click()}>
-        <Icon name="upload" />
-        Importar
-      </button>
-      <button onClick={save} disabled={exporting}>
-        <Icon name="download" />
-        Exportar
-      </button>
       <input
         ref={input}
         type="file"
@@ -74,6 +68,7 @@ export function BackupActions() {
       {file && <ImportDialog file={file} onClose={() => setFile(null)} />}
     </>
   );
+  return { chooseFile: () => input.current?.click(), save, parts };
 }
 
 function ImportDialog({ file, onClose }: { file: Blob; onClose: () => void }) {
@@ -107,7 +102,7 @@ function ImportDialog({ file, onClose }: { file: Blob; onClose: () => void }) {
       void client.invalidateQueries();
       showToast("Dados importados");
       onClose();
-      navigate(`/mes/${result.first_month ?? currentMonth()}`);
+      navigate(pathOf(result.first_month ?? currentMonth(), ""));
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);

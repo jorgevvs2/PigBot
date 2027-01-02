@@ -1,4 +1,6 @@
-:root {
+/* The look of the pages that were not replaced yet. It only applies inside .legacy. */
+.legacy {
+& {
   --ink: #242124;
   --muted: #6b655f;
   --ground: #faf8f5;
@@ -18,14 +20,24 @@
   color: var(--ink);
   background: var(--ground);
   accent-color: var(--leaf);
+  font-size: 1rem;
+  font-variant-numeric: normal;
   line-height: 1.45;
+  /* These pages have no dark version. */
+  color-scheme: light;
+}
+
+h3 {
+  margin: 1em 0;
+  font-size: 1.17em;
+  letter-spacing: normal;
+  line-height: inherit;
 }
 
 * {
   box-sizing: border-box;
 }
 
-body,
 h1,
 h2,
 p,
@@ -61,6 +73,7 @@ h2 {
 
 a {
   color: inherit;
+  text-decoration: underline;
 }
 
 :focus-visible {
@@ -121,16 +134,6 @@ button.primary {
 
 button.primary:hover:not(:disabled) {
   background: var(--leaf-dark);
-}
-
-button.lime {
-  background: var(--lime);
-  border-color: #93ac1a;
-  color: #273824;
-}
-
-button.lime:hover:not(:disabled) {
-  background: #c0d83a;
 }
 
 button.danger {
@@ -231,90 +234,12 @@ input[type="checkbox"]:disabled {
   margin-top: 1rem;
 }
 
-/* Frame */
-
-.shell {
-  display: grid;
-  grid-template-columns: 15.25rem minmax(0, 1fr);
-}
-
-.demo-notice {
-  position: sticky;
-  top: 0.5rem;
-  z-index: 2;
-  width: fit-content;
-  margin: 0 auto 1rem;
-  padding: 0.45rem 1rem;
-  border-radius: 0.65rem;
-  background: var(--leaf-dark);
-  color: #fff;
-  font-size: 0.9rem;
-  text-align: center;
-}
-
-.sidebar {
-  position: sticky;
-  top: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1.5rem;
-  height: 100dvh;
-  padding: 1.75rem 1.1rem 1.1rem;
-  overflow-y: auto;
-  border-right: 1px solid var(--line);
-  background: var(--sand);
-}
-
-.wordmark {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0 0.6rem;
-  font-family: var(--display);
-  font-size: 1.9rem;
-  font-weight: 900;
-  letter-spacing: -0.05em;
-  line-height: 1.2;
-  color: var(--leaf);
-}
-
-.wordmark svg {
-  width: 1.5rem;
-}
-
-.sidebar nav {
-  display: grid;
-  gap: 0.15rem;
-}
-
-.sidebar nav a {
-  display: flex;
-  align-items: center;
-  gap: 0.7rem;
-  min-height: 2.45rem;
-  padding: 0 0.65rem;
-  border-radius: 0.65rem;
-  font-size: 0.9rem;
-  text-decoration: none;
-}
-
-.sidebar nav a:hover {
-  background: rgb(69 123 97 / 0.09);
-}
-
-.sidebar nav a.active {
-  background: var(--leaf-soft);
-  color: var(--leaf-dark);
-  font-weight: 700;
-}
-
-.account {
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-  margin-top: auto;
-  padding: 1rem 0.3rem 0;
-  border-top: 1px solid var(--line);
+main,
+.legacy-content {
+  width: 100%;
+  max-width: 78rem;
+  margin: 0 auto;
+  padding: 1.6rem 2.1rem 4rem;
 }
 
 .avatar {
@@ -327,21 +252,6 @@ input[type="checkbox"]:disabled {
   background: var(--pink);
   color: var(--leaf-dark);
   font-weight: 700;
-}
-
-.account-name {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-size: 0.92rem;
-  font-weight: 700;
-}
-
-main {
-  width: 100%;
-  max-width: 78rem;
-  margin: 0 auto;
-  padding: 1.6rem 2.1rem 4rem;
 }
 
 .stale {
@@ -400,6 +310,7 @@ main {
 
 .period {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.45rem;
   margin-bottom: 1.3rem;
@@ -409,6 +320,10 @@ main {
   width: auto;
   font-weight: 700;
   text-transform: capitalize;
+}
+
+.period .motion-toggle {
+  margin-left: auto;
 }
 
 .period .text-link {
@@ -423,13 +338,6 @@ main {
   overflow-x: auto;
   scrollbar-width: thin;
   border-bottom: 1px solid var(--line);
-}
-
-/* The sidebar lists the same sections; the bar is for screens without it. */
-@media (min-width: 56.01rem) {
-  .tabs {
-    display: none;
-  }
 }
 
 .tabs a {
@@ -542,13 +450,6 @@ main {
   max-width: 38rem;
   margin-top: 0.4rem;
   color: #4f3f45;
-}
-
-.hero-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-  margin-top: 1.15rem;
 }
 
 .step {
@@ -1572,40 +1473,6 @@ form {
 }
 
 @media (max-width: 56rem) {
-  .shell {
-    display: block;
-  }
-
-  .sidebar {
-    position: static;
-    flex-flow: row wrap;
-    align-items: center;
-    gap: 0.6rem 1rem;
-    height: auto;
-    padding: 0.7rem 1rem;
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-  }
-
-  .wordmark {
-    padding: 0;
-    font-size: 1.6rem;
-  }
-
-  .account {
-    margin: 0 0 0 auto;
-    padding: 0;
-    border: 0;
-  }
-
-  .avatar {
-    display: none;
-  }
-
-  .sidebar nav {
-    display: none;
-  }
-
   .ledger-filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1618,8 +1485,9 @@ form {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  main {
-    padding: 1.1rem 0.9rem 6rem;
+  main,
+  .legacy-content {
+    padding: 1.1rem 0.9rem 3rem;
   }
 }
 
@@ -1640,14 +1508,6 @@ form {
 
   .hero-text {
     max-width: 13rem;
-  }
-
-  .hero .add {
-    position: fixed;
-    z-index: 1;
-    inset: auto 1rem 1rem auto;
-    min-height: 3.1rem;
-    box-shadow: 0 4px 0 var(--leaf-dark);
   }
 
   .overview {
@@ -1718,7 +1578,7 @@ form {
 
 /* Motion */
 
-:root {
+& {
   --spring: cubic-bezier(0.2, 0.8, 0.25, 1);
 }
 
@@ -1774,8 +1634,7 @@ form {
 /* Controls */
 
 button,
-.step,
-.sidebar nav a {
+.step {
   transition:
     transform 0.2s var(--spring),
     box-shadow 0.2s,
@@ -1785,8 +1644,7 @@ button,
 }
 
 button > .icon,
-.step > .icon,
-.sidebar nav .icon {
+.step > .icon {
   transition: transform 0.3s var(--spring);
 }
 
@@ -1810,16 +1668,12 @@ select {
     box-shadow: 0 3px 0 var(--leaf-dark);
   }
 
-  button.lime:hover:not(:disabled) {
-    box-shadow: 0 3px 0 #75851f;
-  }
-
   .filters button:not([aria-pressed="true"]):hover {
     background: var(--leaf-soft);
     transform: translateY(-1px);
   }
 
-  :is(button, .step, .sidebar nav a):hover > .icon {
+  :is(button, .step):hover > .icon {
     transform: translateY(-2px) rotate(-7deg);
   }
 
@@ -1878,7 +1732,7 @@ dialog::backdrop {
 
 .toast {
   position: fixed;
-  z-index: 3;
+  z-index: 40;
   right: 1.5rem;
   bottom: 1.5rem;
   display: flex;
@@ -1956,7 +1810,7 @@ dialog::backdrop {
 
 .splash {
   position: fixed;
-  z-index: 5;
+  z-index: 50;
   inset: 0;
   display: grid;
   place-items: center;
@@ -2034,6 +1888,15 @@ dialog::backdrop {
 .splash button {
   position: absolute;
   bottom: 1.5rem;
+}
+
+/* Above the menu of the phone. */
+@media (max-width: 819px) {
+  .toast {
+    right: 1rem;
+    bottom: 5rem;
+  }
+}
 }
 
 @keyframes page-in {
@@ -2249,37 +2112,13 @@ dialog::backdrop {
   }
 }
 
-@media (max-width: 42rem) {
-  /* Moving the page would drag the fixed button along with it. */
-  .page {
-    animation-name: fade-in;
-  }
-
-  .toast {
-    right: 1rem;
-    bottom: 5rem;
-  }
+/* Fills the screen, without the colors of the new theme behind it. */
+.legacy-screen {
+  display: flow-root;
+  min-height: calc(100dvh - var(--topo));
 }
 
-.no-motion,
-.no-motion *,
-.no-motion ::before,
-.no-motion ::after,
-.no-motion ::backdrop {
-  animation: none !important;
-  transition: none !important;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  ::before,
-  ::after,
-  ::backdrop {
-    animation: none !important;
-    transition: none !important;
-  }
-
-  .motion-toggle {
-    display: none;
-  }
+/* The login, which has no header or footer. */
+.legacy-screen:only-child {
+  min-height: 100dvh;
 }

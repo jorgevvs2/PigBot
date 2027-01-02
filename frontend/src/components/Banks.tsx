@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import type { PaymentTotal } from "../api";
 import { formatMoney } from "../format";
+import { pathOf } from "../routes";
 import { Icon } from "./Icon";
 
 const CARDS = [
@@ -10,7 +11,7 @@ const CARDS = [
 ];
 
 export function ledgerOf(month: string, payment: string): string {
-  return `/mes/${month}/lancamentos?pagamento=${encodeURIComponent(payment)}`;
+  return pathOf(month, "movimentacoes", new URLSearchParams({ pagamento: payment }));
 }
 
 /** The couple's credit cards. Each one opens its purchases. */

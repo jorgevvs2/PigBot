@@ -1,0 +1,64 @@
+/** The files of assets/icones. Names that end in "C" are the filled version of another icon. */
+export const ICON_NAMES = [
+  "academia",
+  "agua",
+  "ano",
+  "busca",
+  "cal",
+  "cartoes",
+  "cartoesC",
+  "casa",
+  "certo",
+  "cima",
+  "cofre",
+  "debito",
+  "desce",
+  "dia",
+  "dinheiro",
+  "energia",
+  "escudo",
+  "exportar",
+  "ideia",
+  "importar",
+  "inicio",
+  "inicioC",
+  "internet",
+  "lazer",
+  "lista",
+  "lua",
+  "mercado",
+  "metas",
+  "movimentacoes",
+  "note",
+  "parcelas",
+  "pessoa",
+  "pessoas",
+  "pets",
+  "pix",
+  "pontos",
+  "restaurante",
+  "sair",
+  "saude",
+  "sobe",
+  "sol",
+  "trabalho",
+  "transporte",
+  "tv",
+  "vale",
+] as const;
+
+export type IconName = (typeof ICON_NAMES)[number];
+
+const files = import.meta.glob<string>("../assets/icones/*.svg", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+
+/** The drawings come with the site, so no icon needs a request. Each file has a single path. */
+export const ICON_PATHS = Object.fromEntries(
+  ICON_NAMES.map((name) => [
+    name,
+    / d="([^"]+)"/.exec(files[`../assets/icones/${name}.svg`] ?? "")?.[1],
+  ]),
+) as Record<IconName, string>;

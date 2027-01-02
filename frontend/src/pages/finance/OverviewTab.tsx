@@ -9,6 +9,7 @@ import { Icon, type IconName } from "../../components/Icon";
 import { LoadError } from "../../components/LoadError";
 import { Empty, Meter, Panel, Stat } from "../../components/Panel";
 import { formatMoney } from "../../format";
+import { pathOf } from "../../routes";
 import type { TabProps } from "../FinancePage";
 
 const SHOWN_PENDING = 5;
@@ -21,7 +22,8 @@ export function OverviewTab({ data, month }: TabProps) {
   const pending = occurrences.filter(
     (o) => !o.settled && o.kind !== "opening_balance" && o.kind !== "yield",
   );
-  const base = `/mes/${month}`;
+  const ledger = (query: Record<string, string>) =>
+    pathOf(month, "movimentacoes", new URLSearchParams(query));
 
   return (
     <>
@@ -66,15 +68,15 @@ export function OverviewTab({ data, month }: TabProps) {
       </div>
 
       <div className="thirds">
-        <Quick to={`${base}/metas`} icon="goal" label="Dinheiro guardado" value={saved} />
+        <Quick to={pathOf(month, "metas")} icon="goal" label="Dinheiro guardado" value={saved} />
         <Quick
-          to={`${base}/receitas`}
+          to={ledger({ aba: "receitas" })}
           icon="card"
           label="Vale Alelo disponível"
           value={voucher?.available ?? "0"}
         />
         <Quick
-          to={`${base}/reembolsos`}
+          to={pathOf(month, "cartoes")}
           icon="repeat"
           label="Reembolsos a receber"
           value={summary.third_party_pending}
@@ -99,7 +101,7 @@ export function OverviewTab({ data, month }: TabProps) {
             </div>
           </dl>
         </Panel>
-        <Panel title="O mês" action={<SeeMore to={`${base}/calendario`}>Calendário</SeeMore>}>
+        <Panel title="O mês" action={<SeeMore to={ledger({})}>Calendário</SeeMore>}>
           <div className="mood">
             <Cat balance={balance} />
             <p>
@@ -123,7 +125,7 @@ export function OverviewTab({ data, month }: TabProps) {
             <>
               <EntryList occurrences={pending.slice(0, SHOWN_PENDING)} month={month} />
               {pending.length > SHOWN_PENDING && (
-                <SeeMore to={`${base}/lancamentos?situacao=Pendente`}>
+                <SeeMore to={ledger({ situacao: "Pendente" })}>
                   Ver as {pending.length} pendências
                 </SeeMore>
               )}
@@ -132,12 +134,12 @@ export function OverviewTab({ data, month }: TabProps) {
         </Panel>
       </div>
 
-      <Panel title="Cartões" action={<SeeMore to={`${base}/cartoes`}>Ver todos</SeeMore>}>
+      <Panel title="Cartões" action={<SeeMore to={pathOf(month, "cartoes")}>Ver todos</SeeMore>}>
         <Banks payments={payments} month={month} />
       </Panel>
       <Panel
         title="Previsão de saldo e entradas"
-        action={<SeeMore to={`${base}/ano`}>Resumo anual</SeeMore>}
+        action={<SeeMore to={pathOf(month, "ano")}>Resumo anual</SeeMore>}
       >
         {year.error && <LoadError query={year} />}
         {year.data && <YearChart months={year.data} month={month} show="balance" />}

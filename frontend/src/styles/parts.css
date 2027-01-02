@@ -1,0 +1,103 @@
+/* Pieces that every page uses. */
+
+.symbol {
+  display: block;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  fill: currentColor;
+}
+
+/* A page fills the window, so that the footer starts below it. */
+.page {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - var(--topo));
+}
+
+.page > :last-child {
+  flex: 1;
+}
+
+/* The blue band at the top of a page, and the parts below it. */
+.band {
+  padding: calc(14 * var(--u)) var(--margem) calc(20 * var(--u));
+  background: var(--faixa);
+}
+
+.section {
+  padding: calc(24 * var(--u)) var(--margem);
+}
+
+@media (max-width: 819px) {
+  .band {
+    padding: 14px 20px 28px;
+  }
+
+  .section {
+    padding: 44px 20px;
+  }
+}
+
+.action-button,
+.outline-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: max(34px, 40 * var(--u));
+  padding: 0 calc(18 * var(--u));
+  border-radius: 40px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background-color 0.2s,
+    color 0.2s,
+    scale 0.25s var(--mola);
+}
+
+.action-button {
+  background: var(--acao);
+  color: #fff;
+}
+
+.action-button:hover {
+  background: var(--acao-mouse);
+}
+
+.outline-button {
+  border: 1.5px solid var(--forte);
+}
+
+.outline-button:hover {
+  background: var(--forte);
+  color: var(--sobreForte);
+}
+
+:is(.action-button, .outline-button):active {
+  scale: 0.95;
+}
+
+.text-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  font-weight: 600;
+}
+
+.text-button:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+@media (max-width: 819px) {
+  .action-button,
+  .outline-button {
+    min-height: 48px;
+    padding: 0 20px;
+  }
+
+  .text-button {
+    min-height: 44px;
+  }
+}

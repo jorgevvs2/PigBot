@@ -2,6 +2,8 @@
 export const DEMO = import.meta.env.MODE === "demo";
 /** The same day as TODAY in tools/demo_data.py. */
 export const DEMO_TODAY = "2026-10-18";
+/** The months that tools/demo.py records. */
+export const DEMO_MONTHS = { first: "2025-01", last: "2027-12" };
 export const READ_ONLY = "Na demonstração, nada é salvo.";
 export const REPOSITORY = "https://github.com/jorgevvs2/pigbot";
 

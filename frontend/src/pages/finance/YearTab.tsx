@@ -7,6 +7,7 @@ import { LoadError } from "../../components/LoadError";
 import { Loading } from "../../components/Loading";
 import { Meter, Panel, Stat } from "../../components/Panel";
 import { formatMoney, monthAndYear, nameOfMonth, sumMoney } from "../../format";
+import { pathOf } from "../../routes";
 import type { TabProps } from "../FinancePage";
 
 const COLUMNS = [
@@ -76,7 +77,7 @@ export function YearTab({ data, month }: TabProps) {
               {months.map((m) => (
                 <tr key={m.month}>
                   <th scope="row">
-                    <Link to={`/mes/${m.month}`}>{nameOfMonth(m.month)}</Link>
+                    <Link to={pathOf(m.month, "")}>{nameOfMonth(m.month)}</Link>
                   </th>
                   {COLUMNS.map(([label, key]) => (
                     <Money key={label} value={m[key]} />

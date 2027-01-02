@@ -1,6 +1,11 @@
 import "@fontsource-variable/dm-sans";
 import "@fontsource-variable/nunito";
 import "./styles.css";
+import "./styles/fonts.css";
+import "./styles/tokens.css";
+import "./styles/base.css";
+import "./styles/parts.css";
+import "./shell/shell.css";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
@@ -10,6 +15,7 @@ import { ApiError } from "./api";
 import { App } from "./App";
 import { DEMO } from "./demo";
 import { restoreMotion } from "./motion";
+import { startTheme } from "./theme";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -21,6 +27,7 @@ const queryClient = new QueryClient({
 });
 
 restoreMotion();
+startTheme();
 
 // GitHub Pages only serves files, so the routes of the demo stay after the "#".
 const Router = DEMO ? HashRouter : BrowserRouter;
