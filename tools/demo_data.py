@@ -1,219 +1,326 @@
-"""The invented year shown in the public demo. Nothing here comes from real people."""
+"""The invented year shown in the public demo. Nothing here comes from real people.
+
+October is the month of the screens of the design, and the site is compared with them.
+"""
 
 from datetime import date
 from typing import Any
 
 # The site shows this same day as today: see DEMO_TODAY in frontend/src/demo.ts.
-TODAY = date(2026, 10, 15)
-PERSON_NAME = "Marina"
+TODAY = date(2026, 10, 18)
+PERSON_NAME = "Caio"
 
 type Row = dict[str, Any]
 
 
-def _row(kind: str, description: str, category: str, amount: str, day: int, **extra: Any) -> Row:
+def _entry(kind: str, description: str, category: str, amount: str, day: str, **extra: Any) -> Row:
+    """For /entries. The day is the one in which it counts."""
     return {
         "kind": kind,
         "description": description,
         "category": category,
         "amount": amount,
-        "day": day,
-        "start_month": "2026-01",
+        "start_month": day[:7],
+        "day": int(day[8:]),
         **extra,
     }
 
 
-def _fixed(description: str, category: str, method: str, amount: str, day: int) -> Row:
-    return _row("fixed", description, category, amount, day, payment_method=method)
-
-
-def _installment(
-    description: str, category: str, method: str, amount: str, day: int, start: str, total: int
+def _expense(
+    description: str, category: str, method: str, amount: str, bought: str, **extra: Any
 ) -> Row:
-    return _row(
-        "installment",
+    """For /expenses, where the API finds out the invoice."""
+    return {
+        "kind": "single",
+        "description": description,
+        "category": category,
+        "payment_method": method,
+        "amount": amount,
+        "occurred_on": bought,
+        **extra,
+    }
+
+
+def _fixed(
+    description: str, category: str, method: str, amount: str, first: str, months: int | None = None
+) -> Row:
+    return _expense(description, category, method, amount, first, kind="fixed", total_months=months)
+
+
+def _installments(
+    description: str,
+    category: str,
+    method: str,
+    amount: str,
+    bought: str,
+    total: int,
+    paid_before: int = 0,
+) -> Row:
+    return _expense(
         description,
         category,
+        method,
         amount,
-        day,
-        payment_method=method,
-        start_month=start,
+        bought,
+        kind="installment",
         total_months=total,
+        paid_before=paid_before,
     )
 
 
-def _monthly(
-    description: str,
-    category: str,
-    method: str | None,
-    day: int,
-    amounts: str,
-    kind: str = "single",
-) -> list[Row]:
-    """One entry for each month, from January. A dash skips the month."""
+def _monthly(description: str, category: str, method: str, day: int, amounts: str) -> list[Row]:
+    """One purchase for each month, from January. A dash skips the month."""
     return [
-        _row(
-            kind,
-            description,
-            category,
-            amount,
-            day,
-            payment_method=method,
-            start_month=f"2026-{n:02}",
-        )
-        for n, amount in enumerate(amounts.split(), start=1)
+        _expense(description, category, method, amount, f"2026-{number:02}-{day:02}")
+        for number, amount in enumerate(amounts.split(), start=1)
         if amount != "-"
     ]
 
 
+def _small(month: str, category: str, purchases: str) -> list[Row]:
+    """Small purchases that complete a month, as "day name amount method", one for each line."""
+    rows = []
+    for line in purchases.strip().splitlines():
+        day, *name, amount, method = line.split()
+        bought = f"{month}-{int(day):02}"
+        rows.append(_expense(" ".join(name), category, method, amount, bought))
+    return rows
+
+
+def _saving(
+    category: str, amount: str, day: str, account: str, saved_from: str | None = None
+) -> Row:
+    """Without saved_from, it is money from before."""
+    return _entry(
+        "contribution" if saved_from else "opening_balance",
+        "Aporte" if saved_from else "Saldo inicial",
+        category,
+        amount,
+        day,
+        payment_method=account,
+        saved_from=saved_from,
+    )
+
+
+TRIP, RESERVE, NOTEBOOK = "Meta: Viagem", "Meta: Reserva", "Meta: Notebook novo"
+
 ENTRIES: list[Row] = [
-    _row("fixed_income", "Salário", "Salário", "6800.00", 5),
-    *_monthly(
-        "Projeto freelance", "Outros", None, 12, "- 650 - 900 - 480 1200 - 750 850 - -", "income"
+    # What 2026 starts with.
+    _entry("income", "Sobra de 2025", "Outras", "150.00", "2025-12-31"),
+    # Caio got a raise in October, when Ana started to work.
+    _entry("fixed_income", "Salário do Caio", "Salário", "3240.00", "2026-01-05", total_months=9),
+    _entry("fixed_income", "Salário do Caio", "Salário", "3800.00", "2026-10-05"),
+    _entry("fixed_income", "Salário da Ana", "Salário", "2400.00", "2026-10-20"),
+    _entry("income", "Trabalho extra", "Outras", "500.00", "2026-07-12"),
+    _entry("income", "Trabalho extra", "Outras", "300.00", "2026-09-12"),
+    _entry("income", "Trabalho extra", "Outras", "300.00", "2026-10-12"),
+    _saving(TRIP, "1650.00", "2026-01-01", "Mercado Pago"),
+    _saving(TRIP, "750.00", "2026-01-01", "Itaú"),
+    _saving(NOTEBOOK, "400.00", "2026-01-01", "Mercado Pago"),
+    _saving(RESERVE, "500.00", "2026-01-01", "Nubank"),
+    _saving("Guardado sem meta", "300.00", "2026-01-01", "Nubank"),
+    _saving(TRIP, "200.00", "2026-02-10", "Nubank", "Conta do Itaú"),
+    _saving(NOTEBOOK, "250.00", "2026-04-08", "Mercado Pago", "Conta do Nubank"),
+    _saving(TRIP, "150.00", "2026-05-10", "Mercado Pago", "Conta do Itaú"),
+    _saving(TRIP, "250.00", "2026-08-10", "Itaú", "Conta do Nubank"),
+    _saving(RESERVE, "4000.00", "2026-09-01", "Nubank"),
+    _saving(NOTEBOOK, "250.00", "2026-09-08", "Mercado Pago", "Conta do Nubank"),
+    _saving(TRIP, "200.00", "2026-10-10", "Nubank", "Conta do Itaú"),
+    # Already bought, with the first payment after the next month.
+    _entry(
+        "installment",
+        "Colchão",
+        "Casa",
+        "150.00",
+        "2026-12-10",
+        payment_method="Boleto",
+        total_months=6,
     ),
-    _row("income", "13º salário", "Salário", "6100.00", 18, start_month="2026-12"),
-    _fixed("Aluguel", "Moradia", "Boleto", "1850.00", 10),
-    _fixed("Internet e celular", "Internet e telefone", "Débito", "149.90", 12),
-    _fixed("Academia", "Saúde", "Nubank", "119.90", 8),
-    _fixed("Streaming de filmes", "Assinaturas", "Nubank", "44.90", 8),
-    _fixed("Música", "Assinaturas", "Nubank", "23.90", 8),
-    _fixed("Curso de inglês", "Educação", "Pix", "280.00", 6),
-    {
-        **_installment("Geladeira", "Casa e decoração", "Itaú", "289.90", 11, "2026-01", 12),
-        "paid_before": 3,
-    },
-    _installment("Notebook", "Compras pessoais", "Nubank", "349.90", 8, "2026-03", 12),
-    _installment("Sofá", "Casa e decoração", "Mercado Pago", "215.00", 14, "2026-08", 6),
-    {
-        **_installment("Celular do Bruno", "Outros", "Nubank", "189.00", 8, "2026-06", 10),
-        "person": "Bruno",
-    },
-    {
-        **_row("single", "Presente em grupo", "Presentes", "140.00", 11, payment_method="Itaú"),
-        "start_month": "2026-10",
-        "person": "Carla",
-    },
-    *_monthly(
-        "Conta de luz",
-        "Energia e água",
-        "Boleto",
-        15,
-        "182.40 176.10 168.75 151.20 139.80 132.45 128.90 134.60 147.30 158.20 165 178",
-    ),
-    *_monthly(
-        "Compra do mês",
-        "Mercado",
-        "Alelo",
-        7,
-        "512.30 486.75 530.10 498.40 521.90 507.65 489.20 533.80 515.45 526.70 520 580",
-    ),
-    *_monthly(
-        "Feira",
-        "Mercado",
-        "Pix",
-        13,
-        "96.50 88 102.40 91.30 85.70 99.90 94.20 87.60 105.10 92.80 - -",
-    ),
-    *_monthly(
-        "Almoços",
-        "Alimentação",
-        "Alelo",
-        14,
-        "168 154.50 176.20 149.90 181.40 163.30 158.70 172.60 166.10 142.80 - -",
-    ),
-    *_monthly(
-        "Pizza de sexta",
-        "Delivery",
-        "Nubank",
-        8,
-        "72.90 - 68.50 81.90 - 74.90 89.80 65.90 - 78.90 - -",
-    ),
-    *_monthly(
-        "Combustível",
-        "Transporte",
-        "Débito",
-        9,
-        "210 185 225.50 198 204.30 231 189.90 215 207.40 220 - -",
-    ),
-    *_monthly(
-        "Ração e areia",
-        "Gatas",
-        "Pix",
-        11,
-        "164.90 164.90 172.50 172.50 169 178.90 178.90 181 181 184.50 185 185",
-    ),
-    *_monthly("Cinema", "Lazer", "Nubank", 8, "64 - 58 - 72 - 60 - 66 62 - -"),
-    *_monthly("Farmácia", "Saúde", "Pix", 4, "- 48.70 - 86.20 32.90 - 54.30 - 41.80 63.40 - -"),
-    *_monthly("Vacina das gatas", "Gatas", "Pix", 21, "- - - 240 - - - - - 260 - -"),
-    *_monthly("Jogo novo", "Jogos", "Nubank", 8, "- 129.90 - - - 89.90 - - - - 149.90 -"),
-    *_monthly("Show", "Lazer", "Itaú", 24, "- - - - 180 - - - - 210 - -"),
-    *_monthly("Presentes de Natal", "Presentes", "Itaú", 11, "- - - - - - - - - - - 650"),
-    *_monthly("Passagens", "Viagem", "Itaú", 11, "- - - - - - 780 - - - - -"),
-    _row("opening_balance", "Reserva que já existia", "Meta: Reserva", "4500.00", 1),
-    _row("opening_balance", "Poupança antiga", "Guardado sem meta", "800.00", 1),
-    *_monthly(
-        "Aporte: Reserva",
-        "Meta: Reserva",
-        None,
-        6,
-        "400 400 400 400 400 400 300 400 400 400 400 400",
-        "contribution",
-    ),
-    *_monthly(
-        "Aporte: Viagem",
-        "Meta: Viagem",
-        None,
-        6,
-        "250 250 250 250 250 250 - 250 250 250 250 250",
-        "contribution",
-    ),
-    *_monthly(
-        "Aporte: Casa",
-        "Meta: Casa",
-        None,
-        20,
-        "300 300 300 300 300 300 300 300 300 300 300 900",
-        "contribution",
-    ),
-    *_monthly(
-        "Tesouro Direto",
-        "Investimentos",
-        None,
-        7,
-        "300 300 300 300 300 300 300 300 300 300 300 300",
-        "investment",
-    ),
-    *_monthly(
-        "Rendimento",
-        "Investimentos",
-        None,
-        1,
-        "52.10 54.80 57.95 60.70 64.15 67.30 70.85 68.20 71.40 75.10 - -",
-        "yield",
-    ),
-    *_monthly(
-        "Resgate para a viagem",
-        "Investimentos",
-        None,
-        10,
-        "- - - - - - 700 - - - - -",
-        "redemption",
+    _entry(
+        "installment",
+        "Material escolar",
+        "Educação",
+        "30.00",
+        "2027-01-10",
+        payment_method="Boleto",
+        total_months=4,
     ),
 ]
 
-GOALS = {"Casa": "40000.00", "Reserva": "8000.00", "Viagem": "3500.00"}
-CARDS = {"Nubank": (1, 8), "Itaú": (4, 11), "Mercado Pago": (7, 14)}
-LIMITS = {
-    "Mercado": "700.00",
-    "Alimentação": "200.00",
-    "Lazer": "250.00",
-    "Transporte": "250.00",
-    "Gatas": "300.00",
-    "Delivery": "120.00",
+# In the order in which they were registered: of the same day, the site shows the last one first.
+EXPENSES: list[Row] = [
+    _fixed("Aluguel", "Casa", "Boleto", "850.00", "2026-01-05"),
+    _fixed("Energia", "Casa", "Boleto", "170.00", "2026-01-10"),
+    _fixed("Água", "Casa", "Boleto", "80.00", "2026-01-25"),
+    _fixed("Internet", "Casa", "Mercado Pago", "110.00", "2026-01-03"),
+    _fixed("Academia", "Saúde", "Mercado Pago", "90.00", "2026-01-05"),
+    _fixed("Streaming", "Lazer", "Itaú", "42.00", "2026-01-10"),
+    # It moved to the card in October, in time for the invoice of November.
+    _fixed("Cesta de orgânicos", "Mercado", "Pix", "138.00", "2026-01-10", 9),
+    _fixed("Cesta de orgânicos", "Mercado", "Nubank", "138.00", "2026-10-10"),
+    _installments("Jogo de tabuleiro", "Lazer", "Itaú", "50.00", "2025-10-05", 4, 3),
+    _installments("Conserto do carro", "Transporte", "Itaú", "160.00", "2025-09-10", 6, 4),
+    _installments("Geladeira", "Casa", "Mercado Pago", "180.00", "2025-06-12", 10, 7),
+    _installments("Passagens de férias", "Lazer", "Itaú", "250.00", "2025-10-08", 6, 3),
+    _installments("Tratamento dentário", "Saúde", "Itaú", "100.00", "2026-03-10", 4),
+    _installments("Pintura da sala", "Casa", "Itaú", "190.00", "2026-03-07", 2),
+    _installments("Bateria do carro", "Transporte", "Mercado Pago", "190.00", "2026-04-09", 2),
+    _installments("Pneus", "Transporte", "Banco Exemplo", "270.00", "2026-05-06", 3),
+    _installments("Violão", "Lazer", "Boleto", "140.00", "2026-06-05", 6),
+    _installments("Óculos", "Saúde", "Itaú", "100.00", "2026-06-13", 4),
+    _installments("Seguro do carro", "Transporte", "Mercado Pago", "150.00", "2026-07-08", 3),
+    _installments("Exames da gata", "Pets", "Itaú", "160.00", "2026-07-14", 2),
+    _installments("Compra no atacado", "Mercado", "Boleto", "90.00", "2026-09-05", 2),
+    *_monthly("Gasolina", "Transporte", "Nubank", 15, "150 150 150 150 150 150 150 150 150 150"),
+    *_monthly("Supermercado", "Mercado", "Itaú", 15, "210 205 225 200 215 220 230 212 120 215"),
+    *_monthly("Mercado da semana", "Mercado", "Nubank", 22, "130 110 140 100 120 125 130 112 120"),
+    *_monthly("Feira da semana", "Mercado", "Pix", 4, "80 65 95 70 90 95 100 76 50"),
+    *_monthly("Feira da semana", "Mercado", "Pix", 18, "80 70 100 70 95 100 100 76 52"),
+    *_monthly("Táxi", "Transporte", "Pix", 8, "40 20 50 20 40 50 70 40 40 38"),
+    *_monthly("Cinema", "Lazer", "Débito", 19, "60 60 60 - 60 70 70 64"),
+    *_monthly("Jantar fora", "Lazer", "Mercado Pago", 26, "60 - 120 - - 130 140 - 180"),
+    *_monthly("Ração", "Pets", "Pix", 17, "100 100 110 100 110 110 150 110"),
+    *_monthly("Banho e tosa", "Pets", "Nubank", 24, "90 90 90 90 90 90 90 90 90"),
+    *_monthly("Farmácia", "Saúde", "Pix", 11, "30 - 80 - 20 80"),
+    _expense("Livro", "Lazer", "Pix", "20.00", "2026-04-20"),
+    _expense("Boliche", "Lazer", "Débito", "30.00", "2026-05-16"),
+    _expense("Show", "Lazer", "Banco Exemplo", "180.00", "2026-07-08"),
+    _expense("Conserto do chuveiro", "Casa", "Pix", "180.00", "2026-07-21"),
+    _expense("Pizza", "Lazer", "Pix", "30.00", "2026-08-21"),
+    *_small(
+        "2026-09",
+        "Mercado",
+        """
+        2 Padaria 6 Pix
+        7 Padaria 7 Pix
+        12 Padaria 7 Pix
+        17 Padaria 6 Pix
+        23 Padaria 7 Pix
+        28 Padaria 7 Pix
+        """,
+    ),
+    *_small(
+        "2026-09",
+        "Transporte",
+        """
+        3 Ônibus 10 Pix
+        9 Ônibus 10 Pix
+        14 Ônibus 10 Pix
+        17 Ônibus 10 Pix
+        23 Ônibus 10 Pix
+        29 Ônibus 10 Pix
+        12 Estacionamento 12 Débito
+        26 Estacionamento 8 Débito
+        """,
+    ),
+    *_small(
+        "2026-09",
+        "Lazer",
+        """
+        6 Sorvete 6 Pix
+        13 Pipoca 6 Dinheiro
+        20 Café 6 Débito
+        """,
+    ),
+    *_small(
+        "2026-09",
+        "Pets",
+        """
+        2 Petiscos 12 Pix
+        21 Petiscos 8 Pix
+        """,
+    ),
+    *_small(
+        "2026-10",
+        "Mercado",
+        """
+        1 Padaria 9 Pix
+        3 Padaria 12 Pix
+        10 Padaria 14 Pix
+        """,
+    ),
+    *_small(
+        "2026-10",
+        "Transporte",
+        """
+        1 Ônibus 10 Pix
+        3 Estacionamento 12 Débito
+        5 Pedágio 8 Débito
+        10 Ônibus 12 Pix
+        """,
+    ),
+    *_small(
+        "2026-10",
+        "Lazer",
+        """
+        3 Sorvete 18 Pix
+        5 Café da tarde 16 Débito
+        10 Livro usado 20 Dinheiro
+        """,
+    ),
+    *_small(
+        "2026-10",
+        "Pets",
+        """
+        1 Areia da gata 28 Pix
+        2 Petiscos 35 Pix
+        5 Brinquedo da gata 15 Pix
+        10 Sachês da gata 22 Débito
+        """,
+    ),
+    *_small(
+        "2026-10",
+        "Saúde",
+        """
+        1 Vitaminas 17 Pix
+        3 Curativos 11 Pix
+        5 Protetor labial 14 Débito
+        """,
+    ),
+    _expense("Ingresso do Lucas", "Outras", "Itaú", "60.00", "2026-09-12", person="Lucas"),
+    _expense("Ferramentas do Pedro", "Outras", "Itaú", "85.00", "2026-10-09", person="Pedro"),
+    _expense("Presente da Marina", "Outras", "Itaú", "120.00", "2026-10-17", person="Marina"),
+    _installments("Ração", "Pets", "Itaú", "130.00", "2026-09-17", 3),
+    _expense("Cinema", "Lazer", "Débito", "74.00", "2026-10-17"),
+    _installments("Revisão do carro", "Transporte", "Nubank", "160.00", "2026-10-01", 3),
+    _expense("Farmácia", "Saúde", "Itaú", "48.00", "2026-10-18"),
+    _expense("Feira da semana", "Mercado", "Pix", "62.00", "2026-10-18"),
+    *_monthly("Hortifruti", "Mercado", "Alelo", 9, "300 310 320 300 310 310 310 300 300 150"),
+    *_monthly("Açougue", "Mercado", "Alelo", 14, "200 210 220 210 220 230 220 210 210 96"),
+    *_monthly("Padaria", "Mercado", "Alelo", 16, "60 70 70 60 70 80 70 70 68 34"),
+]
+
+# By category. A new database already has the first two, with shorter names, and Meta: Casa.
+GOALS: dict[str, Row] = {
+    TRIP: {"name": "Viagem de férias", "target": "5000.00", "monthly": "200.00"},
+    RESERVE: {"name": "Reserva de emergência", "target": "10000.00"},
+    NOTEBOOK: {"name": "Notebook novo", "target": "3000.00"},
 }
-INITIAL_INVESTMENT = "6200.00"
+UNUSED_GOAL = "Meta: Casa"
+
+# Color, closing day and due day.
+CARDS = {
+    "Itaú": ("orange", 23, 30),
+    "Mercado Pago": ("yellow", 15, 22),
+    "Nubank": ("purple", 8, 15),
+    "Banco Exemplo": ("blue", 12, 20),
+}
+INACTIVE_CARDS = {"Banco Exemplo": date(2026, 8, 20)}
+LIMITS = {
+    "Casa": "1300.00",
+    "Mercado": "700.00",
+    "Transporte": "400.00",
+    "Lazer": "300.00",
+    "Pets": "250.00",
+    "Saúde": "250.00",
+}
 VOUCHER = {
     "start_month": "2026-01",
-    "opening_balance": "120.00",
-    "monthly_credit": "700.00",
+    "opening_balance": "0.00",
+    "monthly_credit": "600.00",
     "credit_day": 1,
 }
+
+# By description and month.
+LATE = {("Energia", "2026-10")}
+REFUNDS = {("Ingresso do Lucas", "2026-09"): date(2026, 10, 10)}

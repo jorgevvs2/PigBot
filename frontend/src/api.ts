@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { showToast } from "./components/Toast";
+import { showToast } from "./ui/Toast";
 import { DEMO, demoFetch } from "./demo";
 import { today } from "./format";
+import type { Mood } from "./pigbot/moods";
 
 export type Kind =
   | "single"
@@ -15,24 +16,10 @@ export type Kind =
   | "redemption"
   | "yield";
 
-export const KIND_LABELS: Record<Kind, string> = {
-  single: "Gasto único",
-  installment: "Parcelado",
-  fixed: "Fixo",
-  income: "Receita",
-  fixed_income: "Receita fixa",
-  contribution: "Aporte",
-  opening_balance: "Saldo inicial",
-  investment: "Aplicação",
-  redemption: "Resgate",
-  yield: "Rendimento",
-};
-
 const among = (kinds: Kind[]) => (kind: Kind) => kinds.includes(kind);
 export const isExpense = among(["single", "installment", "fixed"]);
 export const isIncome = among(["income", "fixed_income"]);
 export const isSaving = among(["contribution", "opening_balance"]);
-export const isInvestment = among(["investment", "redemption", "yield"]);
 
 export interface User {
   username: string;
@@ -50,6 +37,10 @@ export interface EntryData {
   total_months: number | null;
   paid_before: number;
   person: string | null;
+  /** When it happened, if it is known and not the due date. */
+  occurred_on: string | null;
+  /** Only of what was saved: where the money came from. */
+  saved_from: string | null;
 }
 
 export interface Entry extends EntryData {
@@ -66,50 +57,14 @@ export interface Occurrence {
   payment_method: string | null;
   amount: string;
   due_date: string;
+  /** Null for a card purchase of which only the invoice is known. */
+  occurred_on: string | null;
   installment: number | null;
   total_months: number | null;
   person: string | null;
   settled: boolean;
   reimbursed: boolean;
-}
-
-export interface Summary {
-  month: string;
-  income: string;
-  income_received: string;
-  expenses: string;
-  fixed: string;
-  installments: string;
-  single: string;
-  expenses_paid: string;
-  contributions: string;
-  contributions_done: string;
-  to_pay: string;
-  to_receive: string;
-  forecast_balance: string;
-  actual_balance: string;
-  savings_rate: string | null;
-  third_party: string;
-  third_party_received: string;
-  third_party_pending: string;
-  third_party_fronted: string;
-  investments: string;
-  redemptions: string;
-}
-
-export interface YearMonth extends Summary {
-  invested: string;
-}
-
-export interface Voucher {
-  opening: string;
-  credit: string;
-  credit_received: boolean;
-  credit_day: number;
-  spent: string;
-  paid: string;
-  available: string;
-  forecast: string;
+  created_at: string;
 }
 
 export interface VoucherConfig {
@@ -119,36 +74,155 @@ export interface VoucherConfig {
   credit_day: number;
 }
 
-export interface CardDates {
+export type CardColor = "orange" | "blue" | "yellow" | "purple" | "green";
+
+export interface Card {
+  /** How the entries and the address call it. Does not change with the name. */
   payment_method: string;
+  name: string;
+  bank: string;
+  color: CardColor;
   closing_day: number | null;
   due_day: number | null;
+  inactive_since: string | null;
 }
 
-export interface PaymentTotal {
-  payment_method: string;
-  count: number;
+/** The money we have in the month. */
+export interface Money {
+  month: string;
+  carried: string;
+  salary: string;
+  salary_pending: string;
+  extra: string;
+  saved: string;
+  fixed: string;
+  installments: string;
+  single: string;
+  by_category: Record<string, string>;
+  /** A future month, in which every income already counts. */
+  forecast: boolean;
+  received: string;
   spent: string;
-  third_party: string;
-  total: string;
+  balance: string;
+  mood: Mood;
 }
 
-export interface CategoryTotal {
+export interface Salary {
+  entry_id: string;
+  description: string;
+  amount: string;
+  due_date: string;
+  received: boolean;
+}
+
+/** An entry in the month in which it counts, which may be before its invoice. */
+export interface Movement extends Occurrence {
+  /** The month to use in /settlements and /reimbursements. */
+  settle_month: string;
+  /** Null for a card purchase of which only the invoice is known. */
+  charged_on: string | null;
+}
+
+export interface Spending {
   category: string;
   spent: string;
   limit: string | null;
+  /** Negative when it went over the limit. */
+  remaining: string | null;
+}
+
+export interface KindTotal {
+  kind: "fixed" | "installment" | "single";
+  total: string;
+  count: number;
+  examples: string[];
+}
+
+export interface Invoice {
+  card: string;
+  /** The one in which it is due. */
+  month: string;
+  /** Null when it is not paid and the card has no dates. */
+  status: "open" | "closed" | "paid" | "late" | null;
+  closes_on: string | null;
+  due_on: string | null;
+  /** Null also when it was paid on an unknown day. */
+  paid_on: string | null;
+  progress: number | null;
+  total: string;
+  ours: string;
+  others: string;
+  entries: Movement[];
+}
+
+export interface VoucherMonth {
+  carried: string;
+  credit: string;
+  credit_received: boolean;
+  credit_day: number;
+  spent: string;
+  balance: string;
+}
+
+export interface MonthAmount {
+  month: string;
+  amount: string;
+}
+
+export interface Receivable {
+  entry_id: string;
+  settle_month: string;
+  person: string;
+  description: string;
+  payment_method: string;
+  amount: string;
+  received: boolean;
+  received_on: string | null;
+}
+
+export interface Bill {
+  key: string;
+  kind: "fixed" | "invoice";
+  entry_id: string | null;
+  /** The one in which it is confirmed. It may be before the month on screen. */
+  month: string;
+  name: string;
+  category: string | null;
+  card: string | null;
+  due_on: string | null;
+  paid: boolean;
+  paid_on: string | null;
+  amount: string;
+  late: boolean;
+}
+
+export interface Remark {
+  kind:
+    | "over_limit"
+    | "near_limit"
+    | "per_day"
+    | "out_of_money"
+    | "less_than_before"
+    | "more_than_before"
+    | "month_closed";
+  category: string | null;
+  amount: string | null;
+  month: string | null;
 }
 
 export interface MonthData {
-  summary: Summary;
-  occurrences: Occurrence[];
-  categories: CategoryTotal[];
-  payments: PaymentTotal[];
-  people: { person: string; count: number; total: string; pending: string }[];
-  voucher: Voucher | null;
-  saved: string;
-  invested: string;
-  initial_investment: string;
+  today: string;
+  money: Money;
+  salaries: Salary[];
+  movements: Movement[];
+  spending: Spending[];
+  kinds: KindTotal[];
+  invoices: Invoice[];
+  vale: VoucherMonth | null;
+  upcoming_installments: MonthAmount[];
+  receivables: Receivable[];
+  bills: Bill[];
+  remarks: Remark[];
 }
 
 export interface Goal {
@@ -157,6 +231,67 @@ export interface Goal {
   target: string | null;
   initial: string;
   saved: string;
+  monthly: string | null;
+  remaining: string | null;
+  percent: number | null;
+  months_left: number | null;
+}
+
+export interface Saving {
+  entry_id: string;
+  date: string;
+  /** Null when it was saved without a goal. */
+  goal: string | null;
+  saved_from: string | null;
+  account: string | null;
+  amount: string;
+}
+
+export interface YearAmounts {
+  until_today: string;
+  monthly: string;
+  until_december: string;
+}
+
+export interface YearLine extends YearAmounts {
+  name: string;
+  icon: string;
+  /** The voucher: on screen, but out of the sums. */
+  separate: boolean;
+  ended: boolean;
+}
+
+export interface YearGroup extends YearAmounts {
+  key: string;
+  lines: YearLine[];
+}
+
+export interface MonthMoney extends Money {
+  state: string;
+  free: string | null;
+}
+
+export interface YearOverview {
+  year: number;
+  today: string;
+  carried: string;
+  received: string;
+  spent: string;
+  fixed: string;
+  installments: string;
+  single: string;
+  saved: string;
+  balance: string;
+  average: string;
+  installments_average: string;
+  most_expensive: MonthAmount | null;
+  cheapest: MonthAmount | null;
+  installment_share: number;
+  receivable: string;
+  groups: YearGroup[];
+  months: MonthMoney[];
+  categories: { category: string; total: string; percent: number; monthly: string }[];
+  upcoming: { month: string; free: string; committed: string }[];
 }
 
 export interface Goals {
@@ -164,6 +299,8 @@ export interface Goals {
   without_goal: string;
   total: string;
   completed: number;
+  accounts: { account: string | null; total: string }[];
+  history: Saving[];
 }
 
 export interface Options {
@@ -218,11 +355,13 @@ export async function request<T>(method: string, path: string, body?: unknown): 
   return response.status === 204 ? (undefined as T) : response.json();
 }
 
+export const backupName = () => `PigBot_financas_backup_${today()}.json`;
+
 export async function downloadBackup() {
   const content = await (await call("GET", "backup")).blob();
   const link = document.createElement("a");
   link.href = URL.createObjectURL(content);
-  link.download = `PigBot_financas_backup_${today()}.json`;
+  link.download = backupName();
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
 }

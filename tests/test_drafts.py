@@ -51,7 +51,16 @@ def store(engine: Engine, db: Session) -> DraftStore:
 
 
 def add_card(db: Session) -> None:
-    db.add(Card(payment_method="Nubank", closing_day=3, due_day=10))
+    db.add(
+        Card(
+            payment_method="Nubank",
+            name="Nubank",
+            bank="Nubank",
+            color="purple",
+            closing_day=3,
+            due_day=10,
+        )
+    )
     db.commit()
 
 
@@ -68,14 +77,14 @@ def test_draft_is_not_an_entry(store: DraftStore, db: Session) -> None:
     preview = store.create(DRAFT, USER, expense())
 
     assert preview.expense == expense()
-    assert preview.counts_on == BOUGHT
+    assert preview.due_on == BOUGHT
     assert count(db, Entry) == 0
 
 
 def test_confirm_saves_a_paid_entry(store: DraftStore, db: Session) -> None:
     store.create(DRAFT, USER, expense())
 
-    assert store.confirm(DRAFT, USER).counts_on == BOUGHT
+    assert store.confirm(DRAFT, USER).due_on == BOUGHT
 
     entry = db.scalars(select(Entry)).one()
     assert entry.id == DRAFT
@@ -92,11 +101,12 @@ def test_card_purchase_goes_to_the_invoice(store: DraftStore, db: Session) -> No
         DRAFT, USER, expense(payment_method="Nubank", amount=Decimal("33.33"), total_months=3)
     )
 
-    assert store.confirm(DRAFT, USER).counts_on == date(2027, 1, 10)
+    assert store.confirm(DRAFT, USER).due_on == date(2027, 1, 10)
 
     entry = db.scalars(select(Entry)).one()
     assert entry.kind is EntryKind.INSTALLMENT
     assert (entry.start_month, entry.day) == (date(2027, 1, 1), 10)
+    assert entry.occurred_on == BOUGHT
     assert (entry.amount, entry.total_months, entry.paid_before) == (Decimal("33.33"), 3, 0)
     assert count(db, Settlement) == 0
 
@@ -172,9 +182,9 @@ def test_redelivered_message_after_confirming_does_not_duplicate(
 
 def test_redelivered_message_keeps_the_edit(store: DraftStore, db: Session) -> None:
     store.create(DRAFT, USER, expense())
-    store.set_category(DRAFT, USER, Category.GIFTS)
+    store.set_category(DRAFT, USER, Category.PETS)
 
-    assert store.create(DRAFT, USER, expense()).expense.category is Category.GIFTS
+    assert store.create(DRAFT, USER, expense()).expense.category is Category.PETS
     assert count(db, ExpenseDraft) == 1
 
 
@@ -265,9 +275,9 @@ def test_deleted_entry_frees_the_receipt(store: DraftStore, db: Session) -> None
 
 def test_redelivered_receipt(store: DraftStore, db: Session) -> None:
     store.create(DRAFT, USER, expense(), PIX_ID)
-    store.set_category(DRAFT, USER, Category.GIFTS)
+    store.set_category(DRAFT, USER, Category.PETS)
     again = store.create(DRAFT, USER, expense(), PIX_ID)
-    assert again.expense.category is Category.GIFTS
+    assert again.expense.category is Category.PETS
 
     store.confirm(DRAFT, USER)
     with pytest.raises(AlreadyRegistered):
@@ -277,24 +287,47 @@ def test_redelivered_receipt(store: DraftStore, db: Session) -> None:
 
 def test_card_without_dates_keeps_the_draft(store: DraftStore, db: Session) -> None:
     preview = store.create(DRAFT, USER, expense(payment_method="Nubank"))
-    assert preview.counts_on is None
+    assert preview.due_on is None
 
     with pytest.raises(CardNotConfigured):
         store.confirm(DRAFT, USER)
     assert count(db, Entry) == 0
 
     add_card(db)
-    assert store.confirm(DRAFT, USER).counts_on == date(2027, 1, 10)
+    assert store.confirm(DRAFT, USER).due_on == date(2027, 1, 10)
+
+
+def test_card_saved_without_dates_keeps_the_draft(store: DraftStore, db: Session) -> None:
+    add_card(db)
+    db.execute(update(Card).values(closing_day=None, due_day=None))
+    db.commit()
+    assert store.create(DRAFT, USER, expense(payment_method="Nubank")).due_on is None
+
+    with pytest.raises(CardNotConfigured):
+        store.confirm(DRAFT, USER)
+    assert (count(db, Entry), count(db, ExpenseDraft)) == (0, 1)
+
+
+def test_card_keeps_its_due_day_after_a_short_month(store: DraftStore, db: Session) -> None:
+    add_card(db)
+    db.execute(update(Card).values(closing_day=20, due_day=31))
+    db.commit()
+    bought = expense(payment_method="Nubank", purchase_date=date(2026, 11, 2))
+
+    assert store.create(DRAFT, USER, bought).due_on == date(2026, 11, 30)
+    store.confirm(DRAFT, USER)
+    entry = db.scalars(select(Entry)).one()
+    assert (entry.start_month, entry.day) == (date(2026, 11, 1), 31)
 
 
 def test_confirmation_uses_the_current_card_dates(store: DraftStore, db: Session) -> None:
     add_card(db)
     preview = store.create(DRAFT, USER, expense(payment_method="Nubank"))
-    assert preview.counts_on == date(2027, 1, 10)
+    assert preview.due_on == date(2027, 1, 10)
     db.execute(update(Card).values(due_day=15))
     db.commit()
 
-    assert store.confirm(DRAFT, USER).counts_on == date(2027, 1, 15)
+    assert store.confirm(DRAFT, USER).due_on == date(2027, 1, 15)
 
 
 @pytest.mark.parametrize("field", ["category", "payment_method"])
@@ -396,10 +429,10 @@ def test_simultaneous_batch_confirmations_save_once(store: DraftStore, db: Sessi
 def test_redelivered_batch_keeps_edits_and_removals(store: DraftStore) -> None:
     store.create_batch(DRAFT, USER, BATCH)
     store.cancel(item_id(DRAFT, 0), USER)
-    store.set_category(item_id(DRAFT, 2), USER, Category.GIFTS)
+    store.set_category(item_id(DRAFT, 2), USER, Category.PETS)
 
     [left] = store.create_batch(DRAFT, USER, BATCH)
-    assert (left.expense.category, left.batch_id) == (Category.GIFTS, DRAFT)
+    assert (left.expense.category, left.batch_id) == (Category.PETS, DRAFT)
 
 
 @pytest.mark.parametrize(

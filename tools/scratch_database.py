@@ -13,7 +13,7 @@ from app.config import Settings
 
 
 @contextmanager
-def scratch_database(suffix: str) -> Iterator[Engine]:
+def scratch_database(suffix: str, revision: str = "head") -> Iterator[Engine]:
     """Creates '<database><suffix>' with the real migrations, and drops it at the end."""
     if not suffix.startswith("_"):
         raise ValueError("The suffix keeps the real database safe, so it is required.")
@@ -32,8 +32,9 @@ def scratch_database(suffix: str) -> Iterator[Engine]:
         try:
             rendered = scratch.render_as_string(hide_password=False)
             with patch.dict(os.environ, DATABASE_URL=rendered):
-                command.upgrade(Config("alembic.ini"), "head")
-                command.check(Config("alembic.ini"))
+                command.upgrade(Config("alembic.ini"), revision)
+                if revision == "head":
+                    command.check(Config("alembic.ini"))
             yield engine
         finally:
             engine.dispose()

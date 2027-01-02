@@ -12,9 +12,10 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.domain.cards import CARD_METHODS, invoice_month
+from app.domain.cards import CARD_METHODS
 from app.domain.enums import EXPENSE_CATEGORIES, Category, PaymentMethod
-from app.domain.months import due_date, first_day
+from app.domain.invoices import plan_purchase
+from app.domain.months import due_date
 from app.parsing.schema import ParsedExpense
 from app.persistence import repository
 from app.persistence.models import Card, Entry, ExpenseDraft
@@ -52,8 +53,9 @@ class AlreadyRegistered(Exception):
 class Preview:
     id: UUID
     expense: ParsedExpense
-    # When the expense, or its first installment, counts. None without the card's dates.
-    counts_on: date | None
+    # On a card, when its first invoice is due: the purchase already counts in its own month.
+    # None without the card's dates.
+    due_on: date | None
     batch_id: UUID | None = None
 
 
@@ -221,9 +223,11 @@ def _save(db: Session, draft: ExpenseDraft) -> Preview:
     expense = preview.expense
     if expense.category is None or expense.payment_method is None:
         raise DraftIncomplete
-    if preview.counts_on is None:
+    plan = _plan(db, expense)
+    if plan is None:
         raise CardNotConfigured
     _refuse_registered(db, draft.pix_id)
+    start_month, day = plan
     entry = EntryCreate(
         id=draft.id,
         kind=expense.kind,
@@ -231,10 +235,11 @@ def _save(db: Session, draft: ExpenseDraft) -> Preview:
         category=expense.category,
         payment_method=expense.payment_method,
         amount=expense.amount,
-        start_month=first_day(preview.counts_on),
-        day=_day(db, expense),
+        start_month=start_month,
+        day=day,
         total_months=expense.total_months,
         person=expense.person,
+        occurred_on=expense.purchase_date,
         settled=expense.payment_method not in PENDING_METHODS,
     )
     repository.create_entry(
@@ -247,22 +252,18 @@ def _save(db: Session, draft: ExpenseDraft) -> Preview:
     return preview
 
 
-def _card(db: Session, expense: ParsedExpense) -> Card | None:
-    return db.get(Card, expense.payment_method.value) if expense.payment_method else None
-
-
-def _day(db: Session, expense: ParsedExpense) -> int:
-    """The card's own due day, so that day 31 is kept after a shorter month."""
-    card = _card(db, expense)
-    return card.due_day if card else expense.purchase_date.day
+def _plan(db: Session, expense: ParsedExpense) -> tuple[date, int] | None:
+    """The first month and the day of the entry. None when the card has no dates."""
+    dates = None
+    if expense.payment_method in CARD_METHODS:
+        card = db.get(Card, expense.payment_method.value)
+        dates = card.dates if card else None
+        if dates is None:
+            return None
+    return plan_purchase(expense.kind, expense.purchase_date, dates)
 
 
 def _preview(db: Session, draft: ExpenseDraft) -> Preview:
     expense = ParsedExpense.model_validate(draft.data)
-    counts_on: date | None = expense.purchase_date
-    if expense.payment_method in CARD_METHODS:
-        card = _card(db, expense)
-        counts_on = card and due_date(
-            invoice_month(expense.purchase_date, card.closing_day, card.due_day), card.due_day
-        )
-    return Preview(draft.id, expense, counts_on, draft.batch_id)
+    plan = _plan(db, expense)
+    return Preview(draft.id, expense, due_date(*plan) if plan else None, draft.batch_id)

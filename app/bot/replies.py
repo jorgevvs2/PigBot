@@ -118,7 +118,7 @@ def header_in(message_text: str | None) -> str:
 
 
 def summary(preview: Preview) -> str:
-    expense, counts_on = preview.expense, preview.counts_on
+    expense, due_on = preview.expense, preview.due_on
     amount = money(expense.amount)
     if expense.total_months is not None:
         amount = f"{expense.total_months}x de {amount} (total {money(expense.total)})"
@@ -128,16 +128,16 @@ def summary(preview: Preview) -> str:
         lines.append(f"Categoria: {expense.category}")
     if expense.payment_method:
         lines.append(f"Pagamento: {expense.payment_method}")
-    if counts_on == expense.purchase_date:
+    if due_on == expense.purchase_date:
         lines.append(f"Data: {expense.purchase_date:%d/%m/%Y}")
     else:
         lines.append(f"Compra: {expense.purchase_date:%d/%m/%Y}")
-        if counts_on is not None:
-            label = "Vencimento" if expense.total_months is None else "1ª parcela"
-            lines.append(f"{label}: {counts_on:%d/%m/%Y}")
+        if due_on is not None:
+            label = "Fatura" if expense.total_months is None else "1ª fatura"
+            lines.append(f"{label}: vence em {due_on:%d/%m/%Y}")
     if expense.person:
         lines.append(f"De quem é: {expense.person}")
-    if counts_on is None:
+    if due_on is None:
         lines += ["", card_warning(expense.payment_method)]
     return "\n".join(lines)
 
@@ -153,20 +153,20 @@ def batch_summary(previews: Sequence[Preview]) -> str:
     count = f"{len(previews)} gastos" if len(previews) > 1 else "1 gasto"
     lines = [f"{count} (total {total})", ""]
     for number, preview in enumerate(previews, 1):
-        expense, counts_on = preview.expense, preview.counts_on
+        expense, due_on = preview.expense, preview.due_on
         amount = money(expense.amount)
         if expense.total_months is not None:
             amount = f"{expense.total_months}x de {amount}"
         lines.append(f"{number}. {name(preview)} · {amount}")
         details = [expense.category, expense.payment_method, f"{expense.purchase_date:%d/%m/%Y}"]
-        if counts_on is not None and counts_on != expense.purchase_date:
-            label = "vence" if expense.total_months is None else "1ª parcela"
-            details.append(f"{label} {counts_on:%d/%m/%Y}")
+        if due_on is not None and due_on != expense.purchase_date:
+            label = "fatura" if expense.total_months is None else "1ª fatura"
+            details.append(f"{label} vence em {due_on:%d/%m/%Y}")
         if expense.person:
             details.append(f"de quem é: {expense.person}")
         lines.append("   " + " · ".join(detail for detail in details if detail))
     # In the order they appear, once each.
-    for card in dict.fromkeys(p.expense.payment_method for p in previews if p.counts_on is None):
+    for card in dict.fromkeys(p.expense.payment_method for p in previews if p.due_on is None):
         lines += ["", card_warning(card)]
     return "\n".join(lines)
 

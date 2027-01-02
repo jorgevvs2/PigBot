@@ -1,0 +1,168 @@
+.pigbot-window {
+  position: relative;
+  container-type: inline-size;
+  aspect-ratio: 284/310;
+  width: 100%;
+}
+
+.pigbot-glass {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 50% 50% 20% 20%/45.8% 45.8% 18% 18%;
+  background: linear-gradient(#0b2a2c, #0f3e41 60%, #1c6262);
+  isolation: isolate;
+}
+
+.pigbot-sky {
+  position: absolute;
+  inset: -4%;
+  width: 108%;
+  height: 108%;
+  overflow: visible;
+}
+
+.pigbot-sky path {
+  animation: pisca 3.4s ease-in-out infinite;
+}
+
+.pigbot-sky path:nth-child(3n) {
+  animation-duration: 4.7s;
+  animation-delay: calc(-2s);
+}
+
+.pigbot-sky path:nth-child(3n + 1) {
+  animation-duration: 5.9s;
+  animation-delay: calc(-3.5s);
+}
+
+.pigbot-sky .star {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation-name: brilha;
+}
+
+.shooting-star {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 42%;
+  height: 1.6cqw;
+  border-radius: 9px;
+  background: linear-gradient(90deg, #fff, rgb(255 255 255/0));
+  opacity: 0;
+}
+
+.shooting-star::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: -0.8cqw;
+  width: 3.2cqw;
+  height: 3.2cqw;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.pigbot-stage {
+  position: absolute;
+  left: 7%;
+  width: 86%;
+  top: 10.6%;
+  aspect-ratio: 1;
+}
+
+.pigbot-stage div {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.pigbot-stage img {
+  position: absolute;
+  display: block;
+  user-select: none;
+}
+
+.pigbot-stage .visor {
+  opacity: 0;
+}
+
+.pigbot-stage .coin {
+  inset: auto;
+  width: 0;
+  height: 0;
+}
+
+.pigbot-stage .coin img {
+  transform: translate(-50%, -50%);
+  max-width: none;
+}
+
+.pigbot-float {
+  position: absolute;
+  left: 33%;
+  width: 34%;
+  bottom: 4.5%;
+}
+
+.pigbot-float path {
+  fill: none;
+  stroke: #e9f6f7;
+  stroke-width: 3;
+  stroke-linecap: round;
+  animation: flut 3.4s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.pigbot-float path:nth-child(2) {
+  opacity: 0.7;
+  animation-delay: 0.18s;
+}
+
+.pigbot-float path:nth-child(3) {
+  opacity: 0.45;
+  animation-delay: 0.36s;
+}
+
+.pigbot-window button {
+  position: absolute;
+  inset: 0;
+  border-radius: 50% 50% 20% 20%/45.8% 45.8% 18% 18%;
+  touch-action: manipulation;
+}
+
+.pigbot-window .pigbot-frame {
+  position: absolute;
+  inset: 0;
+  border: 2.46cqw solid #e9f6f7;
+  border-radius: 50% 50% 20% 20%/45.8% 45.8% 18% 18%;
+  pointer-events: none;
+}
+
+.star {
+  stroke: #8ccdd6;
+  stroke-opacity: 0.18;
+}
+
+@keyframes pisca {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@keyframes brilha {
+  50% {
+    scale: 0.45;
+    rotate: 45deg;
+    opacity: 0.5;
+  }
+}
+
+@keyframes flut {
+  50% {
+    scale: 0.72 1;
+    translate: 0 -3px;
+  }
+}

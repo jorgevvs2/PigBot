@@ -1,0 +1,100 @@
+/* Pigbot: cores por função, nos dois modos. Fonte: css/app.css da versão navegável, que usa as cores do Figma. */
+:root {
+ --pag: #e9f6f7; /* fundo da página */
+ --faixa: #c8e6e9; /* faixa de destaque no topo das páginas */
+ --sup: #fff; /* superfície */
+ --tinta: #0b2a2c; /* texto principal */
+ --apoio: #1c6262; /* texto de apoio */
+ --temos: #2d9b9b; /* dinheiro que temos */
+ --guardado: #e9f6f7; /* guardado em metas (na barra) */
+ --gasto: #e04277; /* dinheiro gasto (barra) */
+ --gastoT: #b62b5e; /* dinheiro gasto (texto) */
+ --trilho: #c8e6e9; /* fundo das barras de progresso */
+ --linha: #8ccdd6; /* linhas e divisórias */
+ --forte: #1c6262; /* botões e abas ativas */
+ --sobreForte: #fff; /* texto sobre --forte */
+ --noite: #0b2a2c; /* faixas escuras do Ano */
+ --rodape: #0b2a2c; /* rodapé */
+ --sombra: 0 16px 40px rgb(11 42 44/.16);
+ --mesFraco: #f8c2c4;
+ --mesForte: #b62b5e;
+ --casa: #457b66;
+ --mercado: #e89bb3;
+ --transporte: #e3be5a;
+ --lazer: #8c4a66;
+ --pets: #6f93bc;
+ --saude: #c9784f;
+ --restaurante: #9fabb6; /* categoria sem cor própria */
+ --pessoa: #c8e6e9;
+ --dinheiro: #1c6262;
+ --vale: #1c6262;
+ --ti0: #46688c; /* fixos */
+ --ti1: #bfcf6b; /* parcelados */
+ --ti2: #b79acb; /* gastos únicos */
+ --icoClaro: #fff;
+ --borda: #a9d6db; /* sombra reta das caixas */
+ --caixa: #fff; /* caixas do Ano */
+ --flut: #fff; /* menu flutuante */
+ --flutB: #a9d6db; /* sombra reta do menu flutuante */
+ --flutH: #e9f6f7; /* item do menu flutuante sob o mouse */
+ --faixa2: #c8e6e9;
+
+ /* iguais nos dois modos */
+ --acao: #b62b5e;
+ --acao-mouse: #c9356b;
+ --banco-itau: #f07a1c;
+ --banco-itau-borda: #b9540a;
+ --banco-itau-texto: #0b2a2c;
+ --banco-mercado-pago: #ffdc33;
+ --banco-mercado-pago-borda: #d9ab00;
+ --banco-mercado-pago-texto: #0b2a2c;
+ --banco-nubank: #7d1fc4;
+ --banco-nubank-borda: #50108a;
+ --banco-nubank-texto: #ffffff;
+ --banco-alelo: #1d7f45;
+ --banco-alelo-borda: #0f5429;
+ --banco-alelo-texto: #ffffff;
+ /* Só na tela 17 */
+ --banco-azul: #2a62b8;
+ --banco-azul-borda: #1b4282;
+ --banco-azul-texto: #fff;
+ --sai: cubic-bezier(.2,.8,.2,1);
+ --mola: cubic-bezier(.34,1.45,.64,1);
+}
+
+[data-tema=escuro] {
+ --pag: #0b2a2c; /* fundo da página */
+ --faixa: #14494b; /* faixa de destaque no topo das páginas */
+ --sup: #14494b; /* superfície */
+ --tinta: #e9f6f7; /* texto principal */
+ --apoio: #8ccdd6; /* texto de apoio */
+ --gastoT: #f8c2c4; /* dinheiro gasto (texto) */
+ --trilho: #1c6262; /* fundo das barras de progresso */
+ --linha: #2f7c80; /* linhas e divisórias */
+ --forte: #8ccdd6; /* botões e abas ativas */
+ --sobreForte: #0b2a2c; /* texto sobre --forte */
+ --noite: #14494b; /* faixas escuras do Ano */
+ --rodape: #14494b; /* rodapé */
+ --sombra: 0 16px 40px rgb(0 0 0/.35);
+ --mesFraco: #8c5a70;
+ --mesForte: #e04277;
+ --casa: #5fa888;
+ --mercado: #efa5bd;
+ --transporte: #ebcb73;
+ --lazer: #b26c8d;
+ --pets: #8db3e0;
+ --saude: #dc8a5e;
+ --pessoa: #1c6262;
+ --dinheiro: #8ccdd6;
+ --vale: #8ccdd6;
+ --ti0: #6c92c4; /* fixos */
+ --ti1: #cfde7c; /* parcelados */
+ --ti2: #cdb2e0; /* gastos únicos */
+ --icoClaro: #0b2a2c;
+ --borda: #071d1f; /* sombra reta das caixas */
+ --caixa: #14494b; /* caixas do Ano */
+ --flut: #0b2a2c; /* menu flutuante */
+ --flutB: #2d9b9b; /* sombra reta do menu flutuante */
+ --flutH: #1c6262; /* item do menu flutuante sob o mouse */
+ --faixa2: #1c6262;
+}

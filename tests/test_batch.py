@@ -30,7 +30,7 @@ def item(text: str, amount: str | None = None, **changes: Any) -> RawItem:
             "text": text,
             "intent": "expense",
             "description": text.partition(" ")[0],
-            "category": "Outros",
+            "category": "Outras",
             "payment_method": None,
             "amount": amount,
             "person": None,

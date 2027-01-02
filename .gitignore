@@ -29,3 +29,6 @@ dist-demo/
 parsing-cases.local.json
 voice-cases.local/
 receipt-cases.local/
+
+# Designs
+pigbot-design

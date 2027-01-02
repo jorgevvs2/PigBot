@@ -67,7 +67,7 @@ Também dá para mandar até 8 gastos de uma vez, como "gasolina 120, pedágio 1
 - O que não foi entendido vem em um aviso separado. Se o bot não conseguir separar os valores com segurança, ele recusa a mensagem toda.
 
 - **Editar** troca a categoria ou o pagamento. Para corrigir valor, data ou descrição, cancele e envie de novo.
-- **Cartão:** a compra conta no mês em que a fatura vence. Compra no dia do fechamento vai para a fatura seguinte.
+- **Cartão:** a compra sai do dinheiro do mês em que foi feita, e não do mês da fatura. Compra no dia do fechamento vai para a fatura seguinte. O bot mostra as duas datas, a da compra e a em que a fatura vence. No parcelado, cada parcela conta em um mês.
 - **Pago ou pendente:** Pix, débito, dinheiro, transferência e Alelo entram como pagos. Cartão, boleto e "Outro" entram como pendentes, e o pagamento é confirmado no site.
 - Um gasto sem resposta não entra em nenhuma conta e é apagado depois de 30 dias.
 
@@ -145,20 +145,26 @@ Para só conferir, sem gravar, acrescente `--dry-run`.
 
 ### Exportar e importar em JSON
 
-No topo da página, **Exportar** baixa todos os dados financeiros em um arquivo JSON, no mesmo formato do Samyllab (`samyllab-finance-v1`). **Importar** aceita arquivos dos dois sites e mostra um resumo antes de gravar:
+No menu **Mais**, no topo da página, **Exportar** baixa todos os dados financeiros em um arquivo JSON, no mesmo formato do Samyllab (`samyllab-finance-v1`). **Importar** aceita arquivos dos dois sites e mostra um resumo antes de gravar:
 
 - **Adicionar e atualizar**: atualiza os lançamentos com o mesmo id, cria os novos e mantém o resto.
 - **Substituir tudo**: deixa só o que está no arquivo e, antes, baixa um backup dos dados atuais.
 
-Um arquivo com qualquer registro inválido é recusado por inteiro. Usuários, senhas e as datas dos cartões não entram no arquivo.
+Um arquivo com qualquer registro inválido é recusado por inteiro. Os cartões, as faturas pagas e o dia de cada confirmação também entram no arquivo; usuários e senhas, não. Um arquivo antigo, sem cartões, deixa os cartões do site como estão, mesmo em **Substituir tudo**.
 
-### Seções do site
+### Páginas do site
 
-Tudo fica em uma página por mês, com os mesmos menus do Samyllab (no menu lateral; no celular, em abas): Visão geral, Lançamentos, Calendário, Cartões, Receitas e Alelo, Reembolsos, Metas, Investimentos e Resumo anual. Trocar o mês mantém a seção aberta.
+São cinco, no menu do topo; no celular, na barra de baixo. Trocar de página mantém o mês escolhido.
 
-- **Compras de terceiros** têm duas confirmações: o pagamento, em Lançamentos, e a devolução do dinheiro, em Reembolsos.
-- **Investimentos**: a aplicação sai do saldo do mês e o resgate volta para ele. O rendimento só muda o saldo investido.
-- **Metas** podem ser criadas e excluídas. Ao excluir uma meta, os aportes dela ficam guardados sem meta.
+- **Início**: o dinheiro que temos agora, para onde ele foi, os cartões e as contas do mês. Um gasto pode ser lançado ali mesmo.
+- **Movimentações**: tudo o que entrou e saiu, em calendário ou lista, com busca e filtros.
+- **Cartões**: a fatura de cada um, as parcelas que ainda vêm e o que outras pessoas têm para devolver. Os cartões são cadastrados aqui.
+- **Metas**: quanto já foi guardado, em que conta está e de onde veio.
+- **Ano**: o resumo do ano, mês a mês, e a previsão dos próximos meses.
+
+**Dinheiro que temos** é a sobra do mês anterior, mais o que já entrou, menos o que foi guardado e gasto ([0008](docs/decisions/0008-redesign-e-regras-de-dinheiro.md)). O vale-alimentação e as compras para outras pessoas ficam fora dessa conta.
+
+O site respeita a opção de reduzir movimento do aparelho.
 
 ### Backup do banco
 
@@ -228,6 +234,12 @@ uv run python -m http.server 8080 --directory frontend/dist-demo
 | `frontend/` | SPA em React, Vite e TypeScript |
 | `tools/` | Gerador dos dados da demonstração |
 | `migrations/` | Migrações do Alembic |
+
+## Direitos
+
+Este repositório é público, mas a arte dele não é livre. O porquinho, a logo e as ilustrações são de Sâmylla Mariano da Silva, com todos os direitos reservados. Nenhuma licença de código se aplica a eles: não copie, não altere e não use em outro projeto sem autorização. Eles estão em `frontend/src/assets/` (pastas `cartoes/`, `estampa/`, `logo/` e `pigbot/`) e em `frontend/public/icon.svg`.
+
+Os ícones de interface, em `frontend/src/assets/icones/`, são Material Symbols Rounded, do Google (licença Apache 2.0). As fontes Figtree, Boldonse e Bitcount Prop Single estão no Google Fonts.
 
 ## Decisões
 

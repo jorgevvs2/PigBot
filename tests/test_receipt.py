@@ -46,7 +46,7 @@ def receipt(**changes: Any) -> RawReceipt:
             "amount": "R$ 47,90",
             "date": "2026-12-30",
             "recipient": "Padaria Bom Trigo Ltda",
-            "category": "Alimentação",
+            "category": "Lazer",
             **changes,
         }
     )
@@ -190,7 +190,7 @@ def test_caption_describes_the_expense() -> None:
 
     expense = parsed.expense
     assert expense.description == "almoço"
-    assert expense.category is Category.FOOD
+    assert expense.category is Category.LEISURE
     assert expense.payment_method is PaymentMethod.PIX
     assert expense.amount == Decimal("47.90")
     assert expense.purchase_date == date(2026, 12, 30)

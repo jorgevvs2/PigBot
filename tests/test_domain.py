@@ -1,13 +1,18 @@
-from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
-from uuid import UUID, uuid4
+from typing import Any
 
 import pytest
 
-from app.domain.enums import EntryKind, goal_category
+from app.domain.enums import (
+    EXPENSE_CATEGORIES,
+    RETIRED_CATEGORIES,
+    EntryKind,
+    current_category,
+    goal_category,
+)
 from app.domain.months import add_months, due_date, parse_month
-from app.domain.schedule import installment_number, last_month, occurrence_offset
+from app.domain.schedule import installment_number, last_month, occurrence_date, occurrence_offset
 from app.domain.summary import (
     VoucherCredit,
     VoucherRules,
@@ -16,22 +21,9 @@ from app.domain.summary import (
     summarize_month,
     voucher_balance,
 )
+from tests.fakes import FakeEntry
 
 DEC, JAN, FEB = date(2026, 12, 1), date(2027, 1, 1), date(2027, 2, 1)
-
-
-@dataclass
-class FakeEntry:
-    kind: EntryKind
-    amount: Decimal
-    start_month: date = DEC
-    total_months: int | None = None
-    paid_before: int = 0
-    category: str = "Outros"
-    payment_method: str | None = "Pix"
-    person: str | None = None
-    day: int = 5
-    id: UUID = field(default_factory=uuid4)
 
 
 def test_installments_count_only_what_is_left() -> None:
@@ -42,6 +34,39 @@ def test_installments_count_only_what_is_left() -> None:
     assert last_month(phone) == date(2027, 6, 1)
     assert installment_number(phone, date(2027, 6, 1)) == 12
     assert occurrence_offset(phone, date(2027, 7, 1)) is None
+
+
+@pytest.mark.parametrize(
+    ("changes", "expected"),
+    [
+        ({"occurred_on": date(2026, 12, 20), "payment_method": "Nubank"}, date(2026, 12, 20)),
+        # Only the invoice is known.
+        ({"payment_method": "Nubank"}, None),
+        ({"payment_method": "Pix"}, date(2027, 2, 5)),
+        ({"kind": EntryKind.INCOME, "payment_method": "Nubank"}, date(2027, 2, 5)),
+        # Bought once, and repeated in every invoice.
+        (
+            {
+                "kind": EntryKind.INSTALLMENT,
+                "start_month": DEC,
+                "total_months": 9,
+                "paid_before": 1,
+            },
+            date(2026, 11, 5),
+        ),
+        # Happens again every month.
+        (
+            {"kind": EntryKind.FIXED, "start_month": DEC, "payment_method": "Nubank"},
+            date(2027, 2, 5),
+        ),
+    ],
+)
+def test_date_an_entry_happened(changes: dict[str, Any], expected: date | None) -> None:
+    entry = FakeEntry(
+        **{"kind": EntryKind.SINGLE, "amount": Decimal("10"), "start_month": FEB, **changes}
+    )
+
+    assert occurrence_date(entry, FEB) == expected
 
 
 def test_fixed_entry_without_duration_never_ends() -> None:
@@ -167,3 +192,31 @@ def test_voucher_balance_carries_over() -> None:
     assert january.available == Decimal("520")
     assert january.forecast == Decimal("970")
     assert voucher_balance(rules, credits, [], set(), date(2026, 11, 1)) is None
+
+
+@pytest.mark.parametrize(
+    ("old", "method", "new"),
+    [
+        ("Energia e água", "Boleto", "Casa"),
+        ("Delivery", "Nubank", "Lazer"),
+        ("Delivery", "Alelo", "Mercado"),
+        ("Saúde", "Alelo", "Mercado"),
+        ("Gatas", None, "Pets"),
+        ("Presentes", "Pix", "Outras"),
+        ("Meta: Casa", None, "Meta: Casa"),
+        ("Saúde", "Pix", "Saúde"),
+        # Only exists since the change, so it was never converted.
+        ("Pets", "Alelo", "Pets"),
+    ],
+)
+def test_retired_categories_become_the_ones_of_the_design(old, method, new) -> None:
+    assert current_category(old, method) == new
+
+
+def test_every_retired_category_has_a_destination() -> None:
+    assert set(RETIRED_CATEGORIES.values()) <= set(EXPENSE_CATEGORIES)
+
+
+def test_expense_categories_of_the_design() -> None:
+    names = ["Casa", "Mercado", "Transporte", "Lazer", "Pets", "Saúde", "Educação", "Outras"]
+    assert list(EXPENSE_CATEGORIES) == names

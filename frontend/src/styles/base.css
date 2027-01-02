@@ -1,0 +1,121 @@
+/* Sizes: on the computer everything follows the window, and --u is 1px at 1440 x 780. */
+:root {
+  --u: clamp(0.76px, min(100vw / 1440, 100dvh / 780), 1.4px);
+  --margem: max(64 * var(--u), (100vw - 1480 * var(--u)) / 2);
+  --topo: calc(66 * var(--u));
+  --menu: 0px;
+  --t: max(13px, 16 * var(--u));
+  --p1: max(12.5px, 14.5 * var(--u));
+  color-scheme: light;
+  scroll-padding: var(--topo) 0 var(--menu);
+  background: var(--rodape);
+}
+
+[data-tema="escuro"] {
+  color-scheme: dark;
+}
+
+[data-tema="escuro"] .band {
+  --caixa: #0b2a2c;
+  --borda: #0d3638;
+}
+
+@media (max-width: 819px) {
+  :root {
+    --u: 0.62px;
+    --margem: 20px;
+    --topo: 72px;
+    --menu: calc(66px + env(safe-area-inset-bottom));
+    --t: 16px;
+    --p1: 14px;
+  }
+}
+
+*,
+::before,
+::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  overflow-x: clip;
+  background: var(--pag);
+  color: var(--tinta);
+  font: 400 var(--t) / 1.4 Figtree, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+dl,
+dd {
+  margin: 0;
+  padding: 0;
+}
+
+ul {
+  list-style: none;
+}
+
+h2 {
+  font-size: max(18px, 24 * var(--u));
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+}
+
+h3 {
+  font-size: max(17px, 21 * var(--u));
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+@media (max-width: 819px) {
+  h2 {
+    font-size: 26px;
+    font-weight: 600;
+  }
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:focus-visible {
+  outline: 3px solid var(--temos);
+  outline-offset: 3px;
+}
+
+main:focus {
+  outline: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after,
+  ::backdrop {
+    animation: none !important;
+    transition: none !important;
+  }
+}

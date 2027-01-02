@@ -1,0 +1,330 @@
+.goals-top {
+  display: grid;
+  grid-template-columns: minmax(0, 560fr) minmax(0, 600fr);
+  gap: calc(120 * var(--u));
+  align-items: center;
+  padding-block: calc(60 * var(--u)) calc(max(56px, 100 * var(--u)));
+}
+
+.goals-total > span {
+  display: block;
+  color: var(--apoio);
+}
+
+.goals-total strong {
+  font-size: max(26px, 44 * var(--u));
+  line-height: 1.15;
+}
+
+.current-goal h2 {
+  margin-top: calc(36 * var(--u));
+}
+
+.current-goal .goal-amount {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.current-goal .goal-amount strong {
+  font-size: max(40px, 72 * var(--u));
+  line-height: 1.1;
+}
+
+.current-goal .goal-amount > span {
+  color: var(--apoio);
+  font-size: max(16px, 24 * var(--u));
+}
+
+.current-goal .buttons {
+  gap: 14px;
+  margin: 20px 0 calc(36 * var(--u));
+}
+
+.current-goal.changed > *,
+.other-goals.changed > * {
+  animation: vira 0.45s calc(var(--i, 0) * 60ms) var(--sai) backwards;
+}
+
+.other-goal {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border-bottom: 1px solid var(--linha);
+  padding: 16px 0;
+  transition: padding 0.35s var(--sai);
+}
+
+button.other-goal:hover {
+  padding-left: 12px;
+}
+
+.other-goal span {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  font-weight: 600;
+  font-size: max(18px, 22 * var(--u));
+}
+
+.other-goal .meter {
+  --k: var(--temos);
+  --i: 3;
+  background: var(--pag);
+  max-width: none;
+  height: 8px;
+}
+
+.other-goal small {
+  color: var(--apoio);
+  font-size: 15px;
+}
+
+.origins {
+  display: grid;
+  gap: 40px;
+}
+
+.origin-list li {
+  display: grid;
+  grid-template-columns: 1fr 1.3fr 1.3fr 1fr auto;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--linha);
+}
+
+.origin-list li > :nth-child(2),
+.origin-list li > :last-child {
+  font-weight: 600;
+}
+
+.origin-list li > :last-child {
+  min-width: 84px;
+  text-align: right;
+}
+
+.origin-list .origin-head span {
+  color: var(--apoio);
+  font-weight: 400 !important;
+}
+
+.origin-goal {
+  text-align: left;
+  font-weight: inherit;
+}
+
+.origin-goal:hover {
+  text-decoration: underline;
+}
+
+.origins-more {
+  margin-top: 12px;
+}
+
+.accounts li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  padding: 8px 0;
+}
+
+.accounts .meter {
+  --k: var(--temos);
+  grid-column: 1/-1;
+  max-width: none;
+  height: 8px;
+  margin: 4px 0;
+}
+
+.accounts strong {
+  font-weight: 600;
+}
+
+.other-goal strong {
+  font-weight: 700;
+}
+
+.other-goals .other-goal strong,
+.other-goals .other-goal b {
+  font-weight: 700;
+}
+
+@media (min-width: 820px) {
+  .origins header {
+    margin-bottom: calc(12 * var(--u));
+    min-height: 36px;
+    justify-content: space-between;
+  }
+
+  .goals-top {
+    grid-template: "jan tot out" auto "jan atu out" 1fr / calc(290 * var(--u)) minmax(
+        0,
+        1fr
+      ) minmax(0, 0.95fr);
+    gap: 0 calc(64 * var(--u));
+    padding-block: calc(26 * var(--u));
+    align-items: start;
+  }
+
+  .goals-top .pigbot-window {
+    grid-area: jan;
+  }
+
+  .goals-side {
+    display: contents;
+  }
+
+  .goals-total {
+    grid-area: tot;
+  }
+
+  .current-goal {
+    grid-area: atu;
+  }
+
+  .other-goals {
+    grid-area: out;
+    align-self: center;
+  }
+
+  .goals-total strong {
+    font-size: calc(30 * var(--u));
+  }
+
+  .current-goal h2 {
+    margin-top: calc(22 * var(--u));
+  }
+
+  .current-goal .goal-amount strong {
+    font-size: calc(54 * var(--u));
+  }
+
+  .current-goal .goal-amount > span {
+    font-size: max(14px, calc(18 * var(--u)));
+  }
+
+  .current-goal .buttons {
+    margin: calc(16 * var(--u)) 0 0;
+  }
+
+  .other-goal {
+    padding: calc(11 * var(--u)) 0;
+  }
+
+  .other-goal span {
+    font-size: max(14px, calc(17 * var(--u)));
+  }
+
+  .other-goal small {
+    font-size: var(--p1);
+  }
+
+  .origins {
+    gap: calc(64 * var(--u));
+    align-items: start;
+    grid-template-columns: minmax(0, 1fr) calc((100% - 418 * var(--u)) * 0.4872);
+  }
+
+  .origins > div > h2 {
+    min-height: 36px;
+    margin-bottom: calc(12 * var(--u));
+    display: flex;
+    align-items: center;
+  }
+
+  .origins header {
+    display: flex;
+    align-items: center;
+  }
+
+  .toggle-origins {
+    display: none;
+  }
+
+  .origin-list li {
+    padding: calc(9 * var(--u)) 0;
+  }
+}
+
+@media (min-width: 820px) and (max-width: 1139px) {
+  .origins {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 819px) {
+  .goals-top {
+    grid-template-columns: 1fr;
+    gap: 20px;
+    padding-top: 12px;
+  }
+
+  .goals-top .pigbot-window {
+    width: min(84vw, 330px);
+    margin: auto;
+  }
+
+  .goals-total {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    order: -1;
+  }
+
+  .goals-side {
+    display: contents;
+  }
+
+  .current-goal h2 {
+    margin-top: 0;
+  }
+
+  .current-goal .solid-button {
+    flex: 1;
+  }
+
+  .origin-list .origin-head {
+    display: none;
+  }
+
+  .origin-list li {
+    grid-template-columns: 1fr auto;
+    gap: 2px 14px;
+  }
+
+  .origin-list li > * {
+    grid-column: 1;
+  }
+
+  .origin-list li > :first-child,
+  .origin-list li > :nth-child(3),
+  .origin-list li > :nth-child(4) {
+    color: var(--apoio);
+    font-size: 15px;
+  }
+
+  .origin-list li > :nth-child(4)::before {
+    content: "Está em: ";
+  }
+
+  .origin-list li > :nth-child(3)::before {
+    content: "Saiu de: ";
+  }
+
+  .origin-list li > :last-child {
+    grid-area: 1/2/3;
+  }
+
+  .origins header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+}
+
+@keyframes vira {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+  }
+}

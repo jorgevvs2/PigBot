@@ -11,7 +11,15 @@ from openpyxl import load_workbook
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.domain.enums import KIND_LABELS, SAVING_KINDS, Category, EntryKind
+from app.domain.enums import (
+    EXPENSE_KINDS,
+    KIND_LABELS,
+    SAVING_KINDS,
+    Category,
+    EntryKind,
+    PaymentMethod,
+    current_category,
+)
 from app.domain.months import add_months
 from app.domain.summary import summarize_month, voucher_balance
 from app.persistence import repository
@@ -23,7 +31,7 @@ from app.persistence.models import (
     VoucherConfig,
     VoucherCreditRow,
 )
-from app.web.schemas import EntryData
+from app.web.schemas import EntryData, blank_control_characters
 
 FIRST_MONTH = date(2026, 12, 1)
 MONTH_NAMES = (
@@ -68,7 +76,7 @@ def money(value: Any) -> Decimal:
 
 
 def _text(value: Any) -> str | None:
-    return str(value).strip() or None if value is not None else None
+    return blank_control_characters(str(value)).strip() or None if value is not None else None
 
 
 def _reject_unsupported(workbook: Any) -> None:
@@ -102,13 +110,17 @@ def _read_central(sheet: Any) -> dict[int, tuple[Entry, int, bool]]:
             kind = KINDS[label]
             if kind in SAVING_KINDS:
                 category = SAVING_ALIASES.get(category, category)
-            elif category == "Renovação da casa":
-                category = Category.HOUSE_INVESTMENT
+            else:
+                if category == "Renovação da casa":
+                    category = "Investimento para Casa"
+                paid_with = method if kind in EXPENSE_KINDS else None
+                # The name of before, so that a purchase with the voucher is converted too.
+                category = current_category(category or "Outros", paid_with)
             data = EntryData(
                 kind=kind,
                 description=str(description),
                 category=category or Category.OTHER,
-                payment_method=method,
+                payment_method=None if method is None else PaymentMethod(method),
                 amount=money(amount),
                 start_month=MONTHS[month],
                 day=int(day),
@@ -135,6 +147,15 @@ def _read_checkboxes(sheet: Any) -> set[tuple[int, date]]:
             if sheet.cell(row, column).value is True and sheet.cell(row, column - 1).value:
                 ticked.add((int(position), add_months(FIRST_MONTH, offset)))
     return ticked
+
+
+def _merge_limits(limits: dict[str, Decimal]) -> dict[Category, Decimal]:
+    """By the category of today. Old categories that are now one add up."""
+    merged: dict[Category, Decimal] = {}
+    for name, amount in limits.items():
+        category = Category(current_category(name))
+        merged[category] = merged.get(category, 0) + amount
+    return merged
 
 
 def import_planner(db: Session, path: Path) -> list[Check]:
@@ -190,9 +211,9 @@ def import_planner(db: Session, path: Path) -> list[Check]:
         for row in range(41, 60):
             category, limit = (values[name].cell(row, column).value for column in (16, 17))
             if category and isinstance(limit, int | float) and limit > 0:
-                category = category.replace("Renovação da casa", Category.HOUSE_INVESTMENT)
-                limits[Category(category)] = money(limit)
-    db.add_all(CategoryLimit(category=c, amount=a) for c, a in limits.items())
+                category = category.replace("Renovação da casa", "Investimento para Casa")
+                limits[category] = money(limit)
+    db.add_all(CategoryLimit(category=c, amount=a) for c, a in _merge_limits(limits).items())
 
     goals = values["Metas"]
     for category, name_cell, target_cell in (

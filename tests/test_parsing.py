@@ -311,3 +311,8 @@ async def test_timeout_is_unavailable(serve: Any) -> None:
 async def test_refused_connection_is_unavailable() -> None:
     with pytest.raises(LLMUnavailable):
         await OllamaClient("http://127.0.0.1:1", "modelo").extract("oi")
+
+
+def test_person_of_a_draft_never_has_control_characters() -> None:
+    data = validate(raw(person=None), "mercado 50 no pix", TODAY).model_dump(mode="json")
+    assert ParsedExpense.model_validate(data | {"person": "Ana\nPaula"}).person == "Ana Paula"
