@@ -198,18 +198,6 @@
   display: none;
 }
 
-.invoice-paper .entry-row {
-  border-bottom: 1px solid var(--linha);
-  border-radius: 0;
-  margin: 0;
-  width: 100%;
-  padding: 8px 0;
-}
-
-.invoice-paper > * {
-  animation: vira 0.45s calc(var(--i, 0) * 50ms) var(--sai) backwards;
-}
-
 .board {
   background: var(--sup);
   border: 1.5px solid var(--forte);
@@ -223,6 +211,8 @@
 
 .board header {
   display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
   justify-content: space-between;
   align-items: end;
 }
@@ -243,7 +233,7 @@
 
 .board label {
   display: grid;
-  grid-template-columns: 28px 1fr auto;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
   gap: 14px;
   align-items: center;
   border-top: 1px solid var(--linha);
@@ -345,8 +335,7 @@
   padding: 6px 0;
 }
 
-.card-purchases > *,
-.invoice-paper > .entry-row {
+.card-purchases > * {
   animation: saiDoCartao 0.55s calc(0.1s + var(--i, 0) * 65ms) var(--sai) backwards;
 }
 
@@ -837,9 +826,14 @@
   border-bottom: 1.5px solid var(--tinta);
 }
 
+.paper header > div {
+  min-width: 0;
+}
+
 .paper header > div:last-child {
+  flex: none;
+  max-width: 55%;
   text-align: right;
-  white-space: nowrap;
 }
 
 .paper header b,
@@ -915,7 +909,7 @@
 
 .installment {
   display: grid;
-  grid-template-columns: 96px 1fr 76px;
+  grid-template-columns: 96px 1fr minmax(76px, auto);
   gap: 14px;
   align-items: center;
   border-top: 1px solid var(--linha);
@@ -948,10 +942,6 @@
 .arrived .installment i {
   width: calc(var(--h) * 100%);
   transition: width 0.8s calc(0.2s + var(--i) * 0.14s) var(--sai);
-}
-
-.invoice-paper .entry-row:last-of-type {
-  border-bottom: 0;
 }
 
 @media (min-width: 820px) {
@@ -1028,37 +1018,6 @@
     margin: 0;
   }
 
-  .invoice-paper {
-    position: relative;
-  }
-
-  .invoice-paper > .support {
-    margin-bottom: calc(6 * var(--u)) !important;
-  }
-
-  .invoice-paper .entry-row {
-    min-height: max(38px, 46 * var(--u));
-    padding: 2px 0;
-    grid-template-columns: calc(32 * var(--u)) 1fr auto 84px;
-  }
-
-  .invoice-paper .buttons {
-    position: absolute;
-    right: 0;
-    top: -2px;
-    margin: 0;
-    gap: 18px;
-  }
-
-  .invoice-paper .buttons button {
-    min-height: max(28px, 32 * var(--u));
-  }
-
-  .invoice-paper > .support {
-    padding-right: 0;
-    margin-top: calc(8 * var(--u));
-  }
-
   .board {
     grid-area: q;
     padding: calc(16 * var(--u)) calc(20 * var(--u));
@@ -1113,7 +1072,6 @@
     font-size: var(--p1);
   }
 
-  .invoice-paper h2,
   .board h3 {
     font-size: max(17px, calc(21 * var(--u)));
     font-weight: 700;
@@ -1390,10 +1348,6 @@
   .card-panel {
     height: 100dvh;
     translate: 0;
-  }
-
-  .invoice-paper .buttons {
-    gap: 8px 18px;
   }
 
   .deck {

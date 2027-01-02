@@ -126,27 +126,34 @@ Registradas em [0008](decisions/0008-redesign-e-regras-de-dinheiro.md):
 Passo a passo no [plano](superpowers/plans/2027-01-01-redesign-do-site.md).
 
 - [x] 1. Base, decisão e cópia de segurança
-- [ ] 2. Categorias do design
-- [ ] 3. Quando a compra conta e o dinheiro que temos
-- [ ] 4. Cartões cadastráveis e faturas
-- [ ] 5. Metas com origem, conta e valor por mês
-- [ ] 6. API do mês
-- [ ] 7. API do ano
-- [ ] 8. Demonstração com os números das telas
-- [ ] 9. Cores, fontes, arte e casca
-- [ ] 10. Peças de formulário e painéis
-- [ ] 11. Porquinho
-- [ ] 12. Cartão 3D e pilha
-- [ ] 13. Início
-- [ ] 14. Novo lançamento e edição
-- [ ] 15. Limites e contas do mês
-- [ ] 16. Movimentações
-- [ ] 17. Cartões
-- [ ] 18. Metas
-- [ ] 19. Ano
-- [ ] 20. Login, vazios, erro e menu Mais
-- [ ] 21. Movimentos
-- [ ] 22. Limpeza, revisão e entrada em uso
+- [x] 2. Categorias do design
+- [x] 3. Quando a compra conta e o dinheiro que temos
+- [x] 4. Cartões cadastráveis e faturas
+- [x] 5. Metas com origem, conta e valor por mês
+- [x] 6. API do mês
+- [x] 7. API do ano
+- [x] 8. Demonstração com os números das telas
+- [x] 9. Cores, fontes, arte e casca
+- [x] 10. Peças de formulário e painéis
+- [x] 11. Porquinho
+- [x] 12. Cartão 3D e pilha
+- [x] 13. Início
+- [x] 14. Novo lançamento e edição
+- [x] 15. Limites e contas do mês
+- [x] 16. Movimentações
+- [x] 17. Cartões
+- [x] 18. Metas
+- [x] 19. Ano
+- [x] 20. Login, vazios, erro e menu Mais
+- [x] 21. Movimentos
+- [ ] 22. Limpeza, revisão e entrada em uso (falta a entrada em uso)
+
+Entrada em uso:
+
+- [ ] Confirmar com a Sâmylla que a arte pode ficar pública, antes de enviar a branch
+- [ ] Exportar o JSON, rodar `pg_dump` e testar as migrações em uma cópia do banco, comparando os totais
+- [ ] Parar o bot, aplicar as migrações no banco de uso e conferir "Dinheiro que temos" com o saldo real
+- [ ] Testar o site com um leitor de tela
 
 Pendências:
 

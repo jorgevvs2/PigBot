@@ -359,6 +359,7 @@ button.tile:active {
 }
 
 .category-tile b {
+  overflow-wrap: anywhere;
   color: var(--tinta);
   font-size: 1.15em;
 }
@@ -812,7 +813,7 @@ button.tile:active {
   }
 
   [data-tema="escuro"] .period-switch {
-    background: var(--trilho);
+    background: #14494b;
   }
 
   .period-switch button {
@@ -843,7 +844,7 @@ button.tile:active {
   }
 
   .category-tiles {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .one-month {

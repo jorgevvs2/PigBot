@@ -1,6 +1,6 @@
 # Briefing
 
-O Pig Bot (nome provisório) registra gastos a partir de mensagens em linguagem natural no Telegram e mostra o resumo mensal em um site.
+O Pig Bot (nome provisório) registra gastos a partir de mensagens em linguagem natural no Telegram e mostra em um site o dinheiro que sobra no mês.
 
 ## Usuários
 
@@ -8,7 +8,7 @@ Duas pessoas em uma conta compartilhada. Cada uma é identificada pelo id do Tel
 
 ## Site
 
-Site e backend que substituem a planilha. O desenho está em [superpowers/specs](superpowers/specs/2026-12-30-site-e-backend-design.md).
+Site e backend que substituem a planilha. O desenho do backend está em [superpowers/specs](superpowers/specs/2026-12-30-site-e-backend-design.md). O visual e as regras de dinheiro atuais estão na [0008](decisions/0008-redesign-e-regras-de-dinheiro.md).
 
 ## Registro pelo Telegram
 
@@ -32,6 +32,6 @@ Site e backend que substituem a planilha. O desenho está em [superpowers/specs]
 - O LLM não escreve no banco.
 - Confirmação do usuário é obrigatória.
 - O bot só atende quem está na allowlist.
-- Categorias vêm de uma lista fechada, definida em [0002](decisions/0002-llm-hospedagem-dominio-e-site.md).
-- Compra no cartão conta no mês em que a fatura vence.
+- Categorias vêm de uma lista fechada, definida na [0008](decisions/0008-redesign-e-regras-de-dinheiro.md).
+- Compra no cartão conta no mês em que foi feita, segundo a [0008](decisions/0008-redesign-e-regras-de-dinheiro.md).
 - Cada gasto é da família ou de um terceiro, como na planilha.

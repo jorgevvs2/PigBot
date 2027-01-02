@@ -139,6 +139,7 @@ function HeroContent({ data, month, cards, pig, onCard }: Props) {
     if (change) pig.current?.play(change < 0 ? "lose" : "celebrate");
   }, [month, money.balance, pig]);
 
+  const long = [money.balance, money.spent].some((value) => Math.abs(Number(value)) >= 100_000);
   const sum = [
     [`Sobra de ${nameOfMonth(addMonths(month, -1))}`, money.carried],
     ["Salário", money.salary],
@@ -148,7 +149,7 @@ function HeroContent({ data, month, cards, pig, onCard }: Props) {
   ] as const;
 
   return (
-    <div ref={root} className="contents">
+    <div ref={root} className={long ? "contents long-money" : "contents"}>
       <MonthBar month={month} pathIn={(other) => pathOf(other, "")} />
       <div className="have arrive i1">
         <h1>{money.forecast ? "Previsão do que vamos ter" : "Dinheiro que temos"}</h1>

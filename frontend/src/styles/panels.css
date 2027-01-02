@@ -206,10 +206,6 @@
   height: 24px;
 }
 
-.swapped > :first-child {
-  animation: trocou 0.4s var(--mola);
-}
-
 .select-button .mini-card {
   width: 26px;
   height: 17px;
@@ -465,42 +461,6 @@
   font-weight: 600;
 }
 
-.more-options button {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  width: 100%;
-  text-align: left;
-  min-height: 64px;
-  border-top: 1px solid var(--linha);
-  font-weight: 600;
-  font-size: 18px;
-}
-
-.more-options button small {
-  display: block;
-  font-weight: 400;
-  font-size: 15px;
-  color: var(--apoio);
-}
-
-.more-options .category-icon {
-  --k: var(--faixa);
-  --f: var(--forte);
-  width: 42px;
-  height: 42px;
-}
-
-[data-tema="escuro"] .more-options .category-icon {
-  --k: var(--trilho);
-  --f: #e9f6f7;
-}
-
-.import-body {
-  display: grid;
-  gap: 18px;
-}
-
 .drop-zone {
   border: 2px dashed var(--forte);
   border-radius: 22px;
@@ -716,13 +676,6 @@
 
   .side-panel.center-panel {
     margin: auto;
-  }
-}
-
-@keyframes trocou {
-  from {
-    scale: 0.3;
-    rotate: -25deg;
   }
 }
 

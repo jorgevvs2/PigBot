@@ -6,6 +6,11 @@
   column-gap: calc(30 * var(--u));
 }
 
+/* From R$ 100.000 on. */
+.long-money {
+  --long: 0.74;
+}
+
 .hero .month-bar {
   grid-area: mes;
 }
@@ -22,7 +27,7 @@
 }
 
 .have-number {
-  font-size: calc(146 * var(--u));
+  font-size: calc(146 * var(--u) * var(--long, 1));
   line-height: 1;
   font-weight: 900;
   letter-spacing: -0.02em;
@@ -43,7 +48,7 @@
 }
 
 .spent p {
-  font-size: calc(64 * var(--u));
+  font-size: calc(64 * var(--u) * var(--long, 1));
   line-height: 1.06;
   font-weight: 700;
   letter-spacing: -0.01em;
@@ -377,7 +382,7 @@
 }
 
 .kind-texts strong {
-  font-size: max(26px, 44 * var(--u));
+  font-size: calc(max(26px, 44 * var(--u)) * var(--long, 1));
   line-height: 1.1;
   display: block;
   white-space: nowrap;
@@ -610,7 +615,7 @@
   }
 
   .have-number {
-    font-size: calc(76 * var(--u));
+    font-size: calc(76 * var(--u) * var(--long, 1));
   }
 
   .spent h2 {
@@ -618,7 +623,7 @@
   }
 
   .spent p {
-    font-size: calc(32 * var(--u));
+    font-size: calc(32 * var(--u) * var(--long, 1));
   }
 
   .spent {
@@ -1013,7 +1018,7 @@
   }
 
   .have-number {
-    font-size: clamp(56px, 18vw, 76px);
+    font-size: calc(clamp(56px, 18vw, 76px) * var(--long, 1));
     font-weight: 800;
   }
 
@@ -1024,7 +1029,7 @@
   }
 
   .spent p {
-    font-size: 28px;
+    font-size: calc(28px * var(--long, 1));
   }
 
   .spent {
@@ -1187,7 +1192,7 @@
   }
 
   .kind-texts strong {
-    font-size: 24px;
+    font-size: calc(24px * var(--long, 1));
     font-weight: 600;
   }
 

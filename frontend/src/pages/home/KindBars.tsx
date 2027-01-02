@@ -17,6 +17,7 @@ function detailOf({ kind, count, examples }: KindTotal): string {
 export function KindBars({ kinds, spent }: { kinds: KindTotal[]; spent: string }) {
   const [chosen, setChosen] = useState<number | null>(null);
   const all = Number(spent) || 1;
+  const long = kinds.some(({ total }) => Number(total) >= 100_000);
   return (
     <Scene name="home/kinds" className="section kinds-section">
       <h2 className="arrive">De que tipo foram os gastos</h2>
@@ -31,7 +32,7 @@ export function KindBars({ kinds, spent }: { kinds: KindTotal[]; spent: string }
           />
         ))}
       </div>
-      <div className="kind-texts">
+      <div className={long ? "kind-texts long-money" : "kind-texts"}>
         {kinds.map((item, i) => (
           <div
             key={item.kind}
