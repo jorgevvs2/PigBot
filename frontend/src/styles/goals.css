@@ -6,7 +6,7 @@
   padding-block: calc(60 * var(--u)) calc(max(56px, 100 * var(--u)));
 }
 
-.goals-total span {
+.goals-total > span {
   display: block;
   color: var(--apoio);
 }
@@ -32,7 +32,7 @@
   line-height: 1.1;
 }
 
-.current-goal .goal-amount span {
+.current-goal .goal-amount > span {
   color: var(--apoio);
   font-size: max(16px, 24 * var(--u));
 }
@@ -107,6 +107,19 @@ button.other-goal:hover {
 .origin-list .origin-head span {
   color: var(--apoio);
   font-weight: 400 !important;
+}
+
+.origin-goal {
+  text-align: left;
+  font-weight: inherit;
+}
+
+.origin-goal:hover {
+  text-decoration: underline;
+}
+
+.origins-more {
+  margin-top: 12px;
 }
 
 .accounts li {
@@ -186,7 +199,7 @@ button.other-goal:hover {
     font-size: calc(54 * var(--u));
   }
 
-  .current-goal .goal-amount span {
+  .current-goal .goal-amount > span {
     font-size: max(14px, calc(18 * var(--u)));
   }
 

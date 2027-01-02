@@ -1,7 +1,15 @@
 import { useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useLayoutEffect, useRef } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigationType, useParams } from "react-router";
-import { request, useGet, type ApiError, type Card, type MonthData, type User } from "./api";
+import {
+  request,
+  useGet,
+  type ApiError,
+  type Card,
+  type Goals as GoalsData,
+  type MonthData,
+  type User,
+} from "./api";
 import { useBackupActions } from "./components/BackupActions";
 import { CheckBurst } from "./components/CheckBurst";
 import { LoadError } from "./components/LoadError";
@@ -13,6 +21,7 @@ import { currentMonth } from "./format";
 import { useArrivals } from "./motion";
 import { FinancePage } from "./pages/FinancePage";
 import { CardsPage } from "./pages/cards/CardsPage";
+import { GoalsPage } from "./pages/goals/GoalsPage";
 import { HomePage } from "./pages/home/HomePage";
 import { LedgerPage } from "./pages/ledger/LedgerPage";
 import { LoginPage } from "./pages/LoginPage";
@@ -102,7 +111,7 @@ function Site() {
           <Route path="/mes/:month/movimentacoes" element={<MonthPage page="movimentacoes" />} />
           <Route path="/mes/:month/:section" element={<OldAddress />} />
           <Route path="/cartoes/:card?" element={<Cards month={month} />} />
-          <Route path="/metas" element={<FinancePage page="metas" month={month} />} />
+          <Route path="/metas" element={<Goals />} />
           <Route path="/ano" element={<FinancePage page="ano" month={month} />} />
           <Route path="*" element={<Navigate to={pathOf(currentMonth(), "")} replace />} />
         </Routes>
@@ -174,6 +183,14 @@ function Cards({ month }: { month: string }) {
       open={card}
     />
   );
+}
+
+/** Savings are about now, whatever month the other pages show. */
+function Goals() {
+  const { data, cards, queries } = useMonth(currentMonth());
+  const goals = useGet<GoalsData>(`goals?month=${currentMonth()}`);
+  if (!isReady([...queries, goals])) return <Waiting queries={[...queries, goals]} />;
+  return <GoalsPage goals={goals.data!} now={data.data!} cards={cards.data!} />;
 }
 
 function OldAddress() {

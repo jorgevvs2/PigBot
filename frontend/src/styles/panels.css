@@ -393,6 +393,10 @@
   text-align: center;
 }
 
+.panel-delete button + button {
+  margin-left: 20px;
+}
+
 .panel-delete p {
   font-size: 15px;
 }
@@ -813,4 +817,9 @@
 
 .form .limit-total strong {
   font-size: 24px;
+}
+
+.goal-icon {
+  --k: var(--forte);
+  --f: var(--sobreForte);
 }
