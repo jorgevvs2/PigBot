@@ -16,6 +16,7 @@ from app.config import Settings
 from app.domain.cards import card_key, is_card
 from app.domain.enums import (
     EXPENSE_CATEGORIES,
+    EXPENSE_KINDS,
     KIND_LABELS,
     SAVING_KINDS,
     Category,
@@ -228,13 +229,8 @@ def check_near_today(day: date, today: date) -> None:
         )
 
 
-@private.post("/expenses", status_code=status.HTTP_201_CREATED)
-def create_expense(data: schemas.ExpenseIn, db: Db, today: Today) -> schemas.EntryOut:
-    """The same id again changes nothing, and answers what is stored."""
-    if db.get(Entry, data.id) is not None:
-        return get_entry(data.id, db)
-    check_payment_method(db, data)
-    check_near_today(data.occurred_on, today)
+def planned_dates(db: Session, data: schemas.ExpenseData, bought: date) -> dict[str, Any]:
+    """When a purchase counts: on a card, by the invoice in which it enters."""
     dates = None
     if is_card(data.payment_method):
         card = db.get(Card, data.payment_method)
@@ -244,12 +240,22 @@ def create_expense(data: schemas.ExpenseIn, db: Db, today: Today) -> schemas.Ent
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
                 "Informe o fechamento e o vencimento deste cartão antes de lançar.",
             )
-    first_month, day = plan_purchase(data.kind, data.occurred_on, dates)
-    values = data.model_dump() | {
+    first_month, day = plan_purchase(data.kind, bought, dates)
+    return {
         "start_month": add_months(first_month, data.paid_before),
         "day": day,
-        "occurred_on": data.occurred_on if takes_day(data.kind, data.payment_method) else None,
+        "occurred_on": bought if takes_day(data.kind, data.payment_method) else None,
     }
+
+
+@private.post("/expenses", status_code=status.HTTP_201_CREATED)
+def create_expense(data: schemas.ExpenseIn, db: Db, today: Today) -> schemas.EntryOut:
+    """The same id again changes nothing, and answers what is stored."""
+    if db.get(Entry, data.id) is not None:
+        return get_entry(data.id, db)
+    check_payment_method(db, data)
+    check_near_today(data.occurred_on, today)
+    values = data.model_dump() | planned_dates(db, data, data.occurred_on)
     repository.create_entry(db, values, settled=False, reimbursed=False)
     db.commit()
     return get_entry(data.id, db)
@@ -269,6 +275,48 @@ def update_entry(entry_id: UUID, data: schemas.EntryData, db: Db) -> schemas.Ent
     repository.drop_settlements_outside_schedule(db, entry)
     db.commit()
     return get_entry(entry_id, db)
+
+
+@private.put("/expenses/{entry_id}")
+def update_expense(
+    entry_id: UUID, data: schemas.ExpenseData, db: Db, today: Today
+) -> schemas.EntryOut:
+    """Its invoice and its months only change with what decides them."""
+    entry = find_entry(db, entry_id)
+    if entry.kind not in EXPENSE_KINDS:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Este lançamento não é um gasto."
+        )
+    check_payment_method(db, data)
+    known = purchase_day(entry)
+    moved = (data.kind, data.payment_method, data.occurred_on) != (
+        entry.kind,
+        entry.payment_method,
+        known,
+    ) or (known is not None and data.paid_before != entry.paid_before)
+    values = data.model_dump(exclude={"occurred_on"})
+    if moved:
+        if data.occurred_on is None:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "Escreva quando foi a compra."
+            )
+        if data.occurred_on != known:
+            check_near_today(data.occurred_on, today)
+        values |= planned_dates(db, data, data.occurred_on)
+    for name, value in values.items():
+        setattr(entry, name, value)
+    repository.drop_settlements_outside_schedule(db, entry)
+    db.commit()
+    return get_entry(entry_id, db)
+
+
+def purchase_day(entry: Entry) -> date | None:
+    """The day of a purchase. None when only its due date is known."""
+    if entry.occurred_on is not None:
+        return entry.occurred_on
+    if is_card(entry.payment_method) or entry.kind is EntryKind.INSTALLMENT:
+        return None
+    return due_date(entry.start_month, entry.day)
 
 
 @private.delete("/entries/{entry_id}", status_code=status.HTTP_204_NO_CONTENT)

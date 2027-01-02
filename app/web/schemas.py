@@ -139,17 +139,21 @@ class EntryCreate(EntryData):
     reimbursed: bool = False
 
 
-class ExpenseIn(EntryBase):
+class ExpenseData(EntryBase):
     """A purchase as the person tells it. The server finds out its first month and its day."""
 
-    id: UUID
-    occurred_on: Day
+    occurred_on: Day | None  # None keeps unknown the day of a card purchase.
 
     @model_validator(mode="after")
     def check_expense(self) -> Self:
         if self.kind not in EXPENSE_KINDS:
             raise ValueError("Aqui só entram gastos.")
         return self
+
+
+class ExpenseIn(ExpenseData):
+    id: UUID
+    occurred_on: Day
 
 
 class EntryOut(BaseModel):

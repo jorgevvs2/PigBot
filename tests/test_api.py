@@ -750,6 +750,68 @@ def test_late_retry_does_not_undo_an_edit(client: TestClient, october_18: None) 
     assert [e["amount"] for e in client.get("/api/entries").json()] == ["75.00"]
 
 
+def edit(client: TestClient, data: dict[str, Any], **changes: Any) -> Any:
+    body = {k: v for k, v in (data | changes).items() if k != "id"}
+    return client.put(f"/api/expenses/{data['id']}", json=body)
+
+
+@pytest.mark.parametrize(
+    ("changes", "start", "day"),
+    [
+        ({"amount": "75", "description": "Sapato"}, "2026-10", 20),
+        ({"occurred_on": "2026-10-12"}, "2026-11", 20),
+        ({"payment_method": "Pix"}, "2026-10", 11),
+        ({"kind": "installment", "total_months": 3, "paid_before": 1}, "2026-11", 20),
+    ],
+)
+def test_editing_an_expense_finds_its_invoice_again(
+    client: TestClient, october_18: None, changes: dict[str, Any], start: str, day: int
+) -> None:
+    client.post("/api/cards", json=new_card())
+    data = purchase()
+    client.post("/api/expenses", json=data)
+
+    for _ in range(2):
+        response = edit(client, data, **changes)
+        assert response.status_code == 200, response.text
+        entry = response.json()
+        assert (entry["start_month"], entry["day"]) == (start, day)
+
+
+def test_editing_only_the_amount_keeps_the_invoice_of_before(
+    client: TestClient, october_18: None
+) -> None:
+    client.post("/api/cards", json=new_card())
+    data = purchase()
+    client.post("/api/expenses", json=data)
+    dates = {k: v for k, v in new_card(closing_day=5, due_day=9).items() if k != "id"}
+    client.put("/api/cards/Viagens", json=dates)
+
+    entry = edit(client, data, amount="75").json()
+
+    assert (entry["start_month"], entry["day"], entry["amount"]) == ("2026-10", 20, "75.00")
+
+
+def test_unknown_day_of_a_purchase_stays_unknown(client: TestClient, october_18: None) -> None:
+    client.post("/api/cards", json=new_card())
+    old = payload(payment_method="Viagens", start_month="2026-09", day=20)
+    client.post("/api/entries", json=old)
+    data = purchase(id=old["id"], occurred_on=None)
+
+    entry = edit(client, data).json()
+    assert (entry["start_month"], entry["day"], entry["occurred_on"]) == ("2026-09", 20, None)
+
+    refused = edit(client, data, payment_method="Pix")
+    assert (refused.status_code, refused.json()["detail"]) == (422, "Escreva quando foi a compra.")
+
+
+def test_only_expenses_are_edited_as_expenses(client: TestClient, october_18: None) -> None:
+    income = payload(kind="income", category="Outras", payment_method=None)
+    client.post("/api/entries", json=income)
+    assert edit(client, purchase(id=income["id"])).status_code == 422
+    assert edit(client, purchase()).status_code == 404
+
+
 @pytest.mark.parametrize(
     ("occurred_on", "accepted"),
     [
