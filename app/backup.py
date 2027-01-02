@@ -4,12 +4,12 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
 from pydantic.alias_generators import to_camel
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
@@ -74,6 +74,12 @@ GOAL_ALIASES = {
 }
 
 
+Instant = Annotated[
+    AwareDatetime,
+    Field(ge=datetime(2000, 1, 1, tzinfo=UTC), le=datetime(2100, 12, 31, tzinfo=UTC)),
+]
+
+
 class BackupError(Exception):
     """The file cannot be imported. Nothing is written."""
 
@@ -103,6 +109,10 @@ class Record(BaseModel):
     # Only in our files: the day of each confirmation, by month, when it is known.
     paidOn: dict[Month, Day] = {}
     reimbursedOn: dict[Month, Day] = {}
+    # Only in our files: somebody chose "Outro", which also stands for no method at all.
+    otherMethod: bool = False
+    # Only in our files: when it was registered.
+    createdAt: Instant | None = None
 
 
 class GoalRecord(BaseModel):
@@ -338,6 +348,9 @@ def _record(entry: Entry, paid: _Days, reimbursed: _Days, number: Callable) -> d
         record["pixId"] = entry.pix_id
     if entry.saved_from:
         record["savedFrom"] = entry.saved_from
+    if entry.kind not in EXPENSE_KINDS and entry.payment_method == PaymentMethod.OTHER:
+        record["otherMethod"] = True
+    record["createdAt"] = entry.created_at.astimezone(UTC).isoformat()
     for name, days in (("paidOn", paid), ("reimbursedOn", reimbursed)):
         known = {month: day.isoformat() for month, day in days.items() if day}
         if known:
@@ -356,8 +369,8 @@ class _Translation:
     warnings: dict[str, None] = field(default_factory=dict)  # Ordered and without repetition.
     # Old files get the voucher rule. In newer ones, the person chose the category.
     voucher_rule: bool = True
-    # The cards created on the site are only in the database.
-    methods: set[str] = field(default_factory=lambda: set(PaymentMethod))
+    # The key of each card, by its key in lower case.
+    cards: dict[str, str] = field(default_factory=dict)
 
     def warn(self, text: str) -> None:
         self.warnings[text] = None
@@ -382,11 +395,19 @@ class _Translation:
             self.warn(f"A categoria “{name}” não existe aqui e vira “{fallback}”.")
         return category or fallback
 
-    def method(self, name: str) -> str:
-        if name in self.methods:
+    def method(self, kind: EntryKind, record: Record) -> str | None:
+        name = record.method or PaymentMethod.OTHER
+        # Only expenses need a method, but the file always has one.
+        unknown = PaymentMethod.OTHER if kind in EXPENSE_KINDS else None
+        if name == PaymentMethod.OTHER:
+            return PaymentMethod.OTHER if record.otherMethod else unknown
+        if name in PaymentMethod:
             return name
-        self.warn(f"O pagamento “{name}” não existe aqui e vira “{PaymentMethod.OTHER}”.")
-        return PaymentMethod.OTHER
+        card = self.cards.get(name.casefold())
+        if card is None:
+            becomes = f"vira “{unknown}”" if unknown else "fica em branco"
+            self.warn(f"O pagamento “{name}” não existe aqui e {becomes}.")
+        return card or unknown
 
 
 def _translate_goals(goals: list[GoalRecord], translation: _Translation) -> dict[str, Goal]:
@@ -428,15 +449,12 @@ def _translate_record(record: Record, translation: _Translation) -> Entry:
         total = record.paidBefore + record.months
     elif kind in (EntryKind.FIXED, EntryKind.FIXED_INCOME) and record.months != NO_END:
         total = record.months
-    method: str | None = translation.method(record.method or PaymentMethod.OTHER)
-    if method == PaymentMethod.OTHER and kind not in EXPENSE_KINDS:
-        method = None  # The file always has a method, and only expenses need one.
     try:
         data = EntryData(
             kind=kind,
             description=record.title,
             category=translation.category(kind, record.category, record.method),
-            payment_method=method,
+            payment_method=translation.method(kind, record),
             amount=record.amount,
             start_month=first_day(record.date),
             day=record.day or record.date.day,
@@ -449,25 +467,31 @@ def _translate_record(record: Record, translation: _Translation) -> Entry:
     except ValidationError as error:
         raise BackupError(f"“{record.title}”: {_explain(error)}") from error
     entry_id = _entry_id(record.id)
-    return Entry(
+    entry = Entry(
         id=entry_id,
         external_id=None if record.id == str(entry_id) else record.id,
         source=(record.source or "").strip() or None,
         pix_id=record.pixId,
         **data.model_dump(),
     )
+    if record.createdAt:
+        entry.created_at = record.createdAt
+    return entry
 
 
-def _translate_cards(cards: list[CardRecord]) -> dict[str, Card]:
+def _translate_cards(cards: list[CardRecord], stored: dict[str, str]) -> dict[str, Card]:
+    """By the key in lower case: cards that differ only in that are the same one."""
     result: dict[str, Card] = {}
     for card in cards:
         key = card.payment_method
         if card_key(key, ()) != key:
             raise BackupError(f"O cartão “{card.name}” não pode ter o código “{key}”.")
-        if key in result:
+        folded = key.casefold()
+        if folded in result:
             raise BackupError(f"O arquivo tem cartões repetidos: “{card.name}”.")
         # What the file does not say stays unset, and a merge keeps it.
-        result[key] = Card(**card.model_dump(exclude_unset=True))
+        values = card.model_dump(exclude_unset=True)
+        result[folded] = Card(**values | {"payment_method": stored.get(folded, key)})
     return result
 
 
@@ -505,17 +529,16 @@ def import_backup(
     Replacing leaves only what is in the file. Otherwise, records with the same id are updated,
     new ones are added and the rest stays as it is.
     """
-    cards = _translate_cards(file.cards or [])
-    known_cards = set(cards)
+    stored_cards: dict[str, str] = {}
     if not replace or file.cards is None:
-        known_cards.update(db.scalars(select(Card.payment_method)))
-    translation = _Translation(
-        voucher_rule=file.categorySet != CATEGORY_SET, methods={*PaymentMethod, *known_cards}
-    )
+        stored_cards = {key.casefold(): key for key in db.scalars(select(Card.payment_method))}
+    cards = _translate_cards(file.cards or [], stored_cards)
+    known_cards = stored_cards | {key: card.payment_method for key, card in cards.items()}
+    translation = _Translation(voucher_rule=file.categorySet != CATEGORY_SET, cards=known_cards)
     payments: dict[tuple[str, date], date | None] = {}
     for payment in file.invoicePayments or []:
-        if payment.card in known_cards:
-            payments[payment.card, payment.month] = payment.paidOn
+        if card := known_cards.get(payment.card.casefold()):
+            payments[card, payment.month] = payment.paidOn
         else:
             translation.warn(
                 f"As faturas pagas de “{payment.card}” ficam de fora: o cartão não existe aqui."
@@ -561,6 +584,10 @@ def import_backup(
         db.execute(select(func.pg_advisory_xact_lock(IMPORT_LOCK)))
     current = {entry.id: entry for entry in repository.load_entries(db)}
     untouched = {_signature(entry) for id_, entry in current.items() if id_ not in entries}
+    for id_, entry in entries.items():
+        # When replacing, the file decides. Without the time in it, the stored one stays.
+        if id_ in current and (not replace or entry.created_at is None):
+            entry.created_at = current[id_].created_at
     if not replace:
         if file.categorySet != CATEGORY_SET:
             for limit in db.scalars(select(CategoryLimit).order_by(CategoryLimit.category)):
@@ -604,6 +631,11 @@ def import_backup(
         ):
             db.execute(delete(table))
         if file.cards is not None:
+            if file.invoicePayments is None:
+                # The file says nothing about them, so the cards that stay keep theirs.
+                for payment in db.scalars(select(InvoicePayment)):
+                    if card := known_cards.get(payment.payment_method.casefold()):
+                        payments[card, payment.month] = payment.paid_on
             db.execute(delete(Card))  # Their payments go along.
         if file.invoicePayments is not None:
             db.execute(delete(InvoicePayment))

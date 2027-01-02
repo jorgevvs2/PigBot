@@ -128,6 +128,10 @@ def by_id(data: dict[str, Any]) -> dict[str, Any]:
     return {item["id"]: item for item in data["records"]}
 
 
+def without_creation(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{k: v for k, v in item.items() if k != "createdAt"} for item in records]
+
+
 def test_backup_requires_login(anonymous: TestClient) -> None:
     assert anonymous.get("/api/backup").status_code == 401
     assert send(anonymous, FULL).status_code == 401
@@ -139,7 +143,7 @@ def test_exported_file_matches_the_imported_one(client: TestClient) -> None:
     exported = export(client)
 
     expected = by_id(json.loads(json.dumps(FULL), parse_float=Decimal))
-    assert by_id(exported) == expected
+    assert by_id({"records": without_creation(exported["records"])}) == expected
     assert exported["alelo"] == json.loads(json.dumps(FULL["alelo"]), parse_float=Decimal)
     assert exported["limits"] == [{"category": "Mercado", "amount": 800}]
     assert exported["investInitial"] == Decimal("150.5")
@@ -557,6 +561,9 @@ def test_everything_survives_in_an_empty_database(client: TestClient, db: Sessio
         "day": 5,
     }
     assert client.post("/api/entries", json=nowhere).status_code == 201
+    other = {"kind": "income", "category": "Outras", "payment_method": "Outro"}
+    other["id"] = "54f0d754-0a5f-4ce7-94bc-40c0245acc51"
+    assert client.post("/api/entries", json=nowhere | other).status_code == 201
     entry_id = next(e["id"] for e in client.get("/api/entries").json() if e["person"])
     for path in ("settlements", "reimbursements"):
         for month in ("2027-01", "2027-03"):
@@ -579,16 +586,15 @@ def test_everything_survives_in_an_empty_database(client: TestClient, db: Sessio
     send(client, empty, replace=True)
     assert set(map(len, everything(db).values())) == {0}
 
-    for created, replace in ((3, False), (0, False), (0, True)):
+    for created, replace in ((4, False), (0, False), (0, True)):
         response = client.post(
             "/api/backup", params={"dry_run": False, "replace": replace}, content=content
         )
         assert (response.json()["created"], response.json()["warnings"]) == (created, [])
         assert client.get("/api/backup").content == content
     after = everything(db)
-    for table, hidden in (("entries", "created_at"), ("cards", "request_id")):
-        for row in (*before[table], *after[table]):
-            del row[hidden]
+    for row in (*before["cards"], *after["cards"]):
+        del row["request_id"]
     assert after == before
 
 
@@ -672,11 +678,11 @@ def test_day_of_a_confirmation(client: TestClient, db: Session) -> None:
         reimbursedOn={"2027-01": "2027-01-15"},
     )
     send(client, backup(item))
-    assert export(client)["records"][0] == item
+    assert without_creation(export(client)["records"]) == [item]
 
     old = {key: value for key, value in item.items() if key not in ("paidOn", "reimbursedOn")}
     send(client, backup(old))
-    assert export(client)["records"][0] == item
+    assert without_creation(export(client)["records"]) == [item]
 
     # No longer paid in the file, so the day goes away too.
     send(client, backup(old | {"paid": ["2027-02"]}))
@@ -701,6 +707,10 @@ def test_day_of_a_confirmation(client: TestClient, db: Session) -> None:
         backup(cards=[CARD | {"paymentMethod": "a/b"}]),
         backup(cards=[CARD | {"paymentMethod": "x" * 31}]),
         backup(cards=[CARD, CARD]),
+        backup(cards=[CARD, CARD | {"paymentMethod": "VIAGENS"}]),
+        backup(record(createdAt="2027-02-30T10:00:00+00:00")),
+        backup(record(createdAt="2027-01-08T10:00:00")),
+        backup(record(createdAt="0206-12-20T10:00:00+00:00")),
         backup(invoicePayments=[PAID | {"month": "2027-13"}]),
         backup(invoicePayments=[PAID | {"paidOn": "ontem"}]),
         backup(record(paidOn={"2027-13": "2027-01-09"})),
@@ -720,3 +730,83 @@ def test_bad_new_fields_are_refused(client: TestClient, data: Any) -> None:
 def test_a_bad_card_is_named(client: TestClient) -> None:
     response = send(client, backup(cards=[CARD, NO_DATES | {"color": "pink"}]))
     assert response.json()["detail"] == "Cartão 2 (“Itaú”): o campo “color” é inválido."
+
+
+@pytest.mark.parametrize("key", ["Viagens", "VIAGENS"])
+def test_replacing_cards_without_the_invoices_keeps_them(
+    client: TestClient, db: Session, key: str
+) -> None:
+    other = {"card": "Itaú", "month": "2027-01", "paidOn": None}
+    send(client, backup(cards=[CARD, NO_DATES], invoicePayments=[PAID, other]))
+
+    for _ in range(2):
+        send(client, backup(cards=[CARD | {"paymentMethod": key}]), replace=True)
+        assert [card["payment_method"] for card in rows(db, Card)] == [key]
+        assert export(client)["invoicePayments"] == [PAID | {"card": key}]
+
+    send(client, backup(cards=[CARD | {"paymentMethod": key}], invoicePayments=[]), replace=True)
+    assert rows(db, InvoicePayment) == []
+
+
+def test_cards_that_differ_only_in_letter_case(client: TestClient, db: Session) -> None:
+    upper = CARD | {"paymentMethod": "VIAGENS", "name": "Outro nome"}
+    response = send(client, backup(cards=[CARD, upper]))
+    assert response.json()["detail"] == "O arquivo tem cartões repetidos: “Outro nome”."
+
+    send(client, backup(cards=[CARD], invoicePayments=[PAID]))
+    file = backup(
+        record(method="VIAGENS"),
+        cards=[upper],
+        invoicePayments=[{"card": "VIAGENS", "month": "2027-02", "paidOn": None}],
+    )
+    for created in (1, 0):
+        result = send(client, file).json()
+        assert (result["created"], result["warnings"]) == (created, [])
+        [card] = rows(db, Card)
+        assert (card["payment_method"], card["name"]) == ("Viagens", "Outro nome")
+        assert [p["payment_method"] for p in rows(db, InvoicePayment)] == ["Viagens"] * 2
+        assert export(client)["records"][0]["method"] == "Viagens"
+
+
+def test_empty_method_is_not_the_other_method(client: TestClient, db: Session) -> None:
+    income = {"type": "Receita avulsa", "category": "Outras"}
+    file = backup(
+        record(id="old", method="Outro", **income),
+        record(id="chosen", method="Outro", otherMethod=True, **income),
+        record(id="unknown", method="Inter", **income),
+    )
+
+    result = send(client, file).json()
+
+    assert result["warnings"] == ["O pagamento “Inter” não existe aqui e fica em branco."]
+    methods = {row["external_id"]: row["payment_method"] for row in rows(db, Entry)}
+    assert methods == {"old": None, "chosen": "Outro", "unknown": None}
+    exported = by_id(export(client))
+    assert {item["method"] for item in exported.values()} == {"Outro"}
+    assert [id_ for id_, item in exported.items() if "otherMethod" in item] == ["chosen"]
+
+
+def test_registration_time_survives(client: TestClient) -> None:
+    def created() -> dict[str, str]:
+        return {id_: item["createdAt"] for id_, item in by_id(export(client)).items()}
+
+    first, second = "2027-01-08T10:00:00.123456+00:00", "2027-01-08T09:00:00+00:00"
+    file = backup(record(id="a", createdAt=first), record(id="b", createdAt=second))
+    send(client, file)
+    assert created() == {"a": first, "b": second}
+    assert [r["id"] for r in export(client)["records"]] == ["b", "a"]
+
+    # A merge never changes it, nor does a file without it, even when replacing.
+    send(client, backup(record(id="a", createdAt=second)))
+    assert created()["a"] == first
+    send(client, backup(record(id="a"), record(id="b")), replace=True)
+    assert created() == {"a": first, "b": second}
+
+    send(client, backup(record(id="a", createdAt=second)), replace=True)
+    assert created() == {"a": second}
+
+
+def test_entries_registered_together_have_a_fixed_order(client: TestClient) -> None:
+    ids = [f"54f0d754-0a5f-4ce7-94bc-40c0245acc5{n}" for n in (3, 1, 4, 0, 2)]
+    send(client, backup(*(record(id=id_) for id_ in ids)))
+    assert [r["id"] for r in export(client)["records"]] == sorted(ids)

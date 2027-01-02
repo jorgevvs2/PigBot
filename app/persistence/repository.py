@@ -27,7 +27,7 @@ def load_entries(db: Session) -> list[Entry]:
     return list(
         db.scalars(
             select(Entry).order_by(
-                Entry.start_month, Entry.day, Entry.created_at, Entry.description
+                Entry.start_month, Entry.day, Entry.created_at, Entry.description, Entry.id
             )
         )
     )
