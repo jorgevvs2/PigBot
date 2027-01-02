@@ -1,6 +1,6 @@
 import { useChange, type Card, type Receivable } from "../../api";
 import { nameOfCard } from "../../cards/view";
-import { showToast } from "../../components/Toast";
+import { showToast } from "../../ui/Toast";
 import { sumMoney } from "../../format";
 import { dayOf } from "../../panels/due-text";
 import { CheckBox } from "../../ui/CheckBox";

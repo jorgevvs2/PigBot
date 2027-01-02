@@ -78,7 +78,9 @@ private = APIRouter(prefix="/api", dependencies=[Depends(auth.current_user)])
 def login(data: schemas.Credentials, response: Response, db: Db) -> schemas.UserOut:
     user = auth.authenticate(db, data.username, data.password)
     if user is None:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Usuário ou senha incorretos.")
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED, "Usuário ou senha não conferem. Tente de novo."
+        )
     response.set_cookie(
         auth.SESSION_COOKIE,
         auth.open_session(db, user),
@@ -389,7 +391,7 @@ async def uploaded_backup(request: Request) -> backup.BackupFile:
     async for chunk in request.stream():
         content += chunk
         if len(content) > backup.MAX_BYTES:
-            raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "O arquivo passa de 2 MB.")
+            raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "O arquivo passa de 20 MB.")
     try:
         return backup.read_backup(bytes(content))
     except backup.BackupError as error:

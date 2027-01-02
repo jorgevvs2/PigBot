@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from app.backup import MAX_BYTES
 from app.clock import local_today
 from app.main import app
 from app.persistence.models import (
@@ -183,6 +184,18 @@ def test_own_export_can_be_restored(client: TestClient) -> None:
     assert client.get("/api/backup").text == before.text
 
 
+def test_a_big_export_can_be_restored(client: TestClient) -> None:
+    """The export has no limit, so the import must take what years of use produce."""
+    records = [record(id=f"big-{number}", title=f"Compra {number}") for number in range(3_500)]
+    assert send(client, backup(*records)).status_code == 200
+    before = client.get("/api/backup")
+
+    response = client.post("/api/backup?dry_run=false&replace=true", content=before.content)
+
+    assert response.status_code == 200
+    assert len(export(client)["records"]) == 3_500
+
+
 def test_day_31_survives_a_short_first_month(client: TestClient) -> None:
     entry = {
         "id": "54f0d754-0a5f-4ce7-94bc-40c0245acc48",
@@ -299,7 +312,7 @@ def test_a_bad_file_changes_nothing(client: TestClient, data: Any) -> None:
 
 
 def test_not_json_and_too_large(client: TestClient) -> None:
-    for content, expected in ((b"{", 422), (b"\xff\xfe", 422), (b" " * 2_000_001, 413)):
+    for content, expected in ((b"{", 422), (b"\xff\xfe", 422), (b" " * (MAX_BYTES + 1), 413)):
         assert client.post("/api/backup", content=content).status_code == expected
 
 

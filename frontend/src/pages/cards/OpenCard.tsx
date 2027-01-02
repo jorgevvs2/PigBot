@@ -4,7 +4,7 @@ import { useChange, type MonthData } from "../../api";
 import { Card3D, type CardHandle } from "../../cards/Card3D";
 import { CardState } from "../../cards/CardState";
 import type { CardView } from "../../cards/view";
-import { showToast } from "../../components/Toast";
+import { showToast } from "../../ui/Toast";
 import { motionAllowed } from "../../motion";
 import { pathOf } from "../../routes";
 import { Invoice } from "./Invoice";

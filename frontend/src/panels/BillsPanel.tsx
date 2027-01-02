@@ -1,7 +1,7 @@
 import { useChange, useGet, type Bill, type Card, type MonthData } from "../api";
 import { MiniCard } from "../cards/MiniCard";
 import { nameOfCard } from "../cards/view";
-import { showToast } from "../components/Toast";
+import { showToast } from "../ui/Toast";
 import { nameOfMonth, sumMoney } from "../format";
 import { iconOfBill } from "../ui/categories";
 import { CategoryIcon } from "../ui/CategoryIcon";

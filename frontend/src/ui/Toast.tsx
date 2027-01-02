@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
-import { Icon } from "./Icon";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 const EVENT = "pigbot-toast";
+const DURATION = 3000;
 
 interface Message {
   text: string;
@@ -13,6 +13,7 @@ export function showToast(text: string, kind: Message["kind"] = "success") {
 }
 
 export function Toast() {
+  const box = useRef<HTMLDivElement>(null);
   const [toast, setToast] = useState<(Message & { id: number }) | null>(null);
 
   useEffect(() => {
@@ -25,19 +26,24 @@ export function Toast() {
     return () => window.removeEventListener(EVENT, onToast);
   }, []);
 
+  // As a popover, it is drawn above an open panel.
+  useLayoutEffect(() => {
+    if (!toast || !box.current?.showPopover) return;
+    const element = box.current;
+    if (element.matches(":popover-open")) element.hidePopover();
+    element.showPopover();
+  }, [toast]);
+
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 3000);
+    const timer = setTimeout(() => setToast(null), DURATION);
     return () => clearTimeout(timer);
   }, [toast]);
 
   return (
-    <div role="status">
+    <div ref={box} className="toast-place" role="status" popover="manual">
       {toast && (
         <p key={toast.id} className={`toast ${toast.kind}`}>
-          <span>
-            <Icon name={toast.kind === "error" ? "alert" : "check"} />
-          </span>
           {toast.text}
         </p>
       )}

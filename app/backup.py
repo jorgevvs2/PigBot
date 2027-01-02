@@ -57,7 +57,7 @@ from app.web.schemas import (
 )
 
 FORMAT = "samyllab-finance-v1"
-MAX_BYTES = 2_000_000
+MAX_BYTES = 20_000_000
 # Marks a file whose categories are already the ones of the design.
 CATEGORY_SET = "design"
 # The format always has a duration; its maximum stands for entries that never end.
@@ -172,7 +172,7 @@ class Source(BaseModel):
 class BackupFile(BaseModel):
     format: Literal["samyllab-finance-v1"]
     categorySet: str | None = None  # Only in our files.
-    records: Annotated[list[Record], Field(max_length=3000)]
+    records: Annotated[list[Record], Field(max_length=50_000)]
     goals: Annotated[list[GoalRecord], Field(max_length=100)]
     alelo: Alelo | None = None
     investInitial: AmountOrZero = Decimal(0)
@@ -180,7 +180,7 @@ class BackupFile(BaseModel):
     source: Source | None = None
     # Only in our files. None in the ones from before the cards, which say nothing about them.
     cards: Annotated[list[CardRecord], Field(max_length=300)] | None = None
-    invoicePayments: Annotated[list[InvoicePaymentRecord], Field(max_length=10_000)] | None = None
+    invoicePayments: Annotated[list[InvoicePaymentRecord], Field(max_length=50_000)] | None = None
 
 
 class ImportResult(BaseModel):

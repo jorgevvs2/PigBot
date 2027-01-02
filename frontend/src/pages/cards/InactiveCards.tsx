@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useChange, type Card } from "../../api";
-import { showToast } from "../../components/Toast";
+import { showToast } from "../../ui/Toast";
 import { monthAndYear, nameOfMonth } from "../../format";
 import { Scene } from "../../motion/Scene";
 import { OldPurchasesPanel } from "../../panels/OldPurchasesPanel";

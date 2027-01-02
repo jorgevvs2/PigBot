@@ -31,7 +31,7 @@ interface PageProps extends Props {
 /** The whole page, when there is nothing in it yet. */
 export function EmptyPage({ title, text, mood, gauge, children }: PageProps) {
   return (
-    <section className="band empty">
+    <section className="band empty empty-full">
       <PigbotWindow mood={mood} gauge={gauge} />
       <div>
         <h1>{title}</h1>

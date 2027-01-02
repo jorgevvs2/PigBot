@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useChange, type Card, type VoucherMonth } from "../../api";
 import { MiniCard } from "../../cards/MiniCard";
-import { showToast } from "../../components/Toast";
+import { showToast } from "../../ui/Toast";
 import { formatMoney, formatReais } from "../../format";
 import { addMoney, compareMoney, negate, typeMoney } from "../../money-input";
 import { newId } from "../../new-id";

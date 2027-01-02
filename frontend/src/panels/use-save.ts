@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useChange, type ApiError } from "../api";
-import { showToast } from "../components/Toast";
+import { showToast } from "../ui/Toast";
 import type { PanelHandle } from "../ui/SidePanel";
 
 const KEPT = "O que você escreveu continua aqui. Tente de novo.";

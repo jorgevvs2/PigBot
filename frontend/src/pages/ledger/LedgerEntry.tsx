@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import { isExpense, isIncome, useChange, type Card, type Movement } from "../../api";
-import { showToast } from "../../components/Toast";
+import { showToast } from "../../ui/Toast";
 import { useOpenPanel } from "../../panels/PanelHost";
 import { CategoryIcon } from "../../ui/CategoryIcon";
 import { EntryRow } from "../../ui/EntryRow";

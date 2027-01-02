@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { showToast } from "./components/Toast";
+import { showToast } from "./ui/Toast";
 import { DEMO, demoFetch } from "./demo";
 import { today } from "./format";
 import type { Mood } from "./pigbot/moods";
@@ -446,11 +446,13 @@ export async function request<T>(method: string, path: string, body?: unknown): 
   return response.status === 204 ? (undefined as T) : response.json();
 }
 
+export const backupName = () => `PigBot_financas_backup_${today()}.json`;
+
 export async function downloadBackup() {
   const content = await (await call("GET", "backup")).blob();
   const link = document.createElement("a");
   link.href = URL.createObjectURL(content);
-  link.download = `PigBot_financas_backup_${today()}.json`;
+  link.download = backupName();
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
 }
