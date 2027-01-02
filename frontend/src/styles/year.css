@@ -245,6 +245,11 @@
   --k: var(--saude);
 }
 
+.line-pontos {
+  --k: var(--restaurante);
+  --f: #0b2a2c;
+}
+
 .line-tv {
   --k: var(--ti2);
   --f: #0b2a2c;
@@ -299,7 +304,7 @@ button.tile:active {
 .tile.forecast {
   background: none;
   box-shadow: none;
-  outline: 1.5px dashed var(--linha);
+  outline: 1.5px solid var(--linha);
   outline-offset: -1.5px;
 }
 
@@ -405,6 +410,11 @@ button.tile:active {
 .timeline text {
   fill: #c8e6e9;
   font-size: 13px;
+}
+
+.grid-line {
+  stroke: #8ccdd6;
+  stroke-opacity: 0.18;
 }
 
 .axis-month {
@@ -567,7 +577,7 @@ button.tile:active {
   display: block;
 }
 
-.next-months span {
+.next-months > div > span {
   color: #c8e6e9;
   font-size: 16px;
 }
@@ -745,7 +755,7 @@ button.tile:active {
     font-size: calc(32 * var(--u));
   }
 
-  .next-months span {
+  .next-months > div > span {
     font-size: var(--p1);
   }
 
@@ -952,4 +962,21 @@ button.tile:active {
     opacity: 0;
     translate: 0 12px;
   }
+}
+
+.year-name {
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+.year-name span {
+  color: var(--apoio);
+  font-size: max(16px, var(--t));
+  font-weight: 400;
+  margin-left: 6px;
+}
+
+/* Without the next months above it, the curve needs room. */
+.timeline-section.curved {
+  padding-top: max(34px, calc(34 * var(--u))) !important;
 }

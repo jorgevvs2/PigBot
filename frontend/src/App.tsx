@@ -9,6 +9,7 @@ import {
   type Goals as GoalsData,
   type MonthData,
   type User,
+  type YearOverview,
 } from "./api";
 import { useBackupActions } from "./components/BackupActions";
 import { CheckBurst } from "./components/CheckBurst";
@@ -19,12 +20,12 @@ import { Toast } from "./components/Toast";
 import { DEMO, REPOSITORY } from "./demo";
 import { currentMonth } from "./format";
 import { useArrivals } from "./motion";
-import { FinancePage } from "./pages/FinancePage";
 import { CardsPage } from "./pages/cards/CardsPage";
 import { GoalsPage } from "./pages/goals/GoalsPage";
 import { HomePage } from "./pages/home/HomePage";
 import { LedgerPage } from "./pages/ledger/LedgerPage";
 import { LoginPage } from "./pages/LoginPage";
+import { YearPage } from "./pages/year/YearPage";
 import { PanelHost } from "./panels/PanelHost";
 import { isShownMonth, monthOf, newAddressOf, pageOf, pathOf } from "./routes";
 import { BackToTop } from "./shell/BackToTop";
@@ -112,7 +113,7 @@ function Site() {
           <Route path="/mes/:month/:section" element={<OldAddress />} />
           <Route path="/cartoes/:card?" element={<Cards month={month} />} />
           <Route path="/metas" element={<Goals />} />
-          <Route path="/ano" element={<FinancePage page="ano" month={month} />} />
+          <Route path="/ano" element={<Year month={month} />} />
           <Route path="*" element={<Navigate to={pathOf(currentMonth(), "")} replace />} />
         </Routes>
       </main>
@@ -191,6 +192,12 @@ function Goals() {
   const goals = useGet<GoalsData>(`goals?month=${currentMonth()}`);
   if (!isReady([...queries, goals])) return <Waiting queries={[...queries, goals]} />;
   return <GoalsPage goals={goals.data!} now={data.data!} cards={cards.data!} />;
+}
+
+function Year({ month }: { month: string }) {
+  const overview = useGet<YearOverview>(`years/${month.slice(0, 4)}/overview`);
+  if (!isReady([overview])) return <Waiting queries={[overview]} />;
+  return <YearPage month={month} overview={overview.data!} />;
 }
 
 function OldAddress() {

@@ -775,7 +775,7 @@ input:focus-visible + .check-box {
     fill: currentColor;
   }
 
-  .switch span {
+  .switch svg ~ span {
     display: none;
   }
 
