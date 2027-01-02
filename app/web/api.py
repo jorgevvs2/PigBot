@@ -1,16 +1,18 @@
 from collections import Counter
 from datetime import date
+from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
 from fastapi import Path as PathParam
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app import backup
+from app.clock import local_today
 from app.config import Settings
-from app.domain.cards import card_key
+from app.domain.cards import card_key, is_card
 from app.domain.enums import (
     EXPENSE_CATEGORIES,
     KIND_LABELS,
@@ -28,19 +30,14 @@ from app.domain.goals import (
     savings_history,
     total_by_account,
 )
-from app.domain.months import due_date
-from app.domain.schedule import (
-    installment_number,
-    last_month,
-    occurrence_date,
-    occurrence_offset,
-)
+from app.domain.invoices import plan_purchase
+from app.domain.months import add_months, due_date, first_day
+from app.domain.schedule import last_month, occurrence_offset, takes_day
 from app.domain.summary import (
     ZERO,
     invested_balance,
     saved_by_category,
     summarize_month,
-    voucher_balance,
 )
 from app.persistence import repository
 from app.persistence.database import get_db
@@ -56,9 +53,11 @@ from app.persistence.models import (
     VoucherCreditRow,
 )
 from app.web import auth, schemas
+from app.web.month import month_out
 
 Db = Annotated[Session, Depends(get_db)]
 CurrentUser = Annotated[User, Depends(auth.current_user)]
+Today = Annotated[date, Depends(local_today)]
 
 # Any fixed numbers, other than the lock of the imports.
 GOALS_LOCK = 7_264_002
@@ -106,7 +105,10 @@ def me(user: CurrentUser) -> schemas.UserOut:
 @private.get("/options")
 def options(db: Db) -> schemas.OptionsOut:
     people = db.scalars(select(Entry.person).where(Entry.person.is_not(None)).distinct())
-    goals = load_goals(db)
+    goals = repository.load_goals(db)
+    cards = repository.load_cards(db)
+    inactive = {card.payment_method for card in cards if card.inactive_since is not None}
+    methods = dict.fromkeys([*PaymentMethod, *(card.payment_method for card in cards)])
 
     def categories(kind: EntryKind) -> list[str]:
         return [*(goals if kind in SAVING_KINDS else ()), *categories_for(kind)]
@@ -116,24 +118,13 @@ def options(db: Db) -> schemas.OptionsOut:
             schemas.KindOption(value=k, label=KIND_LABELS[k], categories=categories(k))
             for k in EntryKind
         ],
-        payment_methods=[
-            *PaymentMethod,
-            *(
-                card.payment_method
-                for card in repository.load_cards(db)
-                if card.inactive_since is None and card.payment_method not in PaymentMethod
-            ),
-        ],
+        payment_methods=[method for method in methods if method not in inactive],
         people=sorted(p for p in people if p),
         goal_names={category: goal.name for category, goal in goals.items()},
     )
 
 
 # Entries
-
-
-def load_goals(db: Session) -> dict[str, Goal]:
-    return {goal.category: goal for goal in db.scalars(select(Goal).order_by(Goal.name))}
 
 
 def check_goal(db: Session, data: schemas.EntryData) -> None:
@@ -145,11 +136,28 @@ def check_goal(db: Session, data: schemas.EntryData) -> None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Esta meta não existe mais.")
 
 
-def check_payment_method(db: Session, data: schemas.EntryData) -> None:
+def check_payment_method(db: Session, data: schemas.EntryBase) -> None:
     method = data.payment_method
     if method is not None and method not in repository.payment_methods(db):
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Esta forma de pagamento não existe."
+        )
+
+
+def check_income_month(data: schemas.EntryData, stored: Entry | None = None) -> None:
+    """Counted in one month and dated in another, it would be pending in the wrong one."""
+    if (
+        data.kind is not EntryKind.INCOME
+        or data.occurred_on is None
+        or first_day(data.occurred_on) == data.start_month
+    ):
+        return
+    # One from before this rule can still be edited.
+    kept = stored and (stored.start_month, stored.occurred_on)
+    if kept != (data.start_month, data.occurred_on):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "A data da receita precisa ser do mesmo mês em que ela entra.",
         )
 
 
@@ -192,8 +200,49 @@ def get_entry(entry_id: UUID, db: Db) -> schemas.EntryOut:
 def create_entry(data: schemas.EntryCreate, db: Db) -> schemas.EntryOut:
     check_goal(db, data)
     check_payment_method(db, data)
+    check_income_month(data)
     values = data.model_dump(exclude={"settled", "reimbursed"})
     repository.create_entry(db, values, settled=data.settled, reimbursed=data.reimbursed)
+    db.commit()
+    return get_entry(data.id, db)
+
+
+def check_near_today(day: date, today: date) -> None:
+    """So far away, it is more likely to be a typing mistake."""
+
+    def shifted(years: int) -> date:
+        return due_date(add_months(first_day(today), 12 * years), today.day)
+
+    if not shifted(-5) <= day <= shifted(1):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Confira a data: aceitamos de 5 anos atrás até 1 ano à frente.",
+        )
+
+
+@private.post("/expenses", status_code=status.HTTP_201_CREATED)
+def create_expense(data: schemas.ExpenseIn, db: Db, today: Today) -> schemas.EntryOut:
+    """The same id again changes nothing, and answers what is stored."""
+    if db.get(Entry, data.id) is not None:
+        return get_entry(data.id, db)
+    check_payment_method(db, data)
+    check_near_today(data.occurred_on, today)
+    dates = None
+    if is_card(data.payment_method):
+        card = db.get(Card, data.payment_method)
+        dates = card and card.dates
+        if dates is None:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "Informe o fechamento e o vencimento deste cartão antes de lançar.",
+            )
+    first_month, day = plan_purchase(data.kind, data.occurred_on, dates)
+    values = data.model_dump() | {
+        "start_month": add_months(first_month, data.paid_before),
+        "day": day,
+        "occurred_on": data.occurred_on if takes_day(data.kind, data.payment_method) else None,
+    }
+    repository.create_entry(db, values, settled=False, reimbursed=False)
     db.commit()
     return get_entry(data.id, db)
 
@@ -203,6 +252,7 @@ def update_entry(entry_id: UUID, data: schemas.EntryData, db: Db) -> schemas.Ent
     entry = find_entry(db, entry_id)
     check_goal(db, data)
     check_payment_method(db, data)
+    check_income_month(data, entry)
     values = data.model_dump()
     if data.kind is EntryKind.CONTRIBUTION and "saved_from" not in data.model_fields_set:
         del values["saved_from"]  # A form without the field does not erase it.
@@ -220,24 +270,28 @@ def delete_entry(entry_id: UUID, db: Db) -> None:
 
 
 @private.put("/entries/{entry_id}/settlements/{month}", status_code=status.HTTP_204_NO_CONTENT)
-def settle(entry_id: UUID, month: schemas.Month, data: schemas.SettlementIn, db: Db) -> None:
+def settle(
+    entry_id: UUID, month: schemas.Month, data: schemas.SettlementIn, db: Db, today: Today
+) -> None:
     entry = find_entry(db, entry_id)
     if occurrence_offset(entry, month) is None:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Este lançamento não acontece neste mês."
         )
-    repository.set_settled(db, entry_id, month, data.settled, today=date.today())
+    repository.set_settled(db, entry_id, month, data.settled, today=today)
     db.commit()
 
 
 @private.put("/entries/{entry_id}/reimbursements/{month}", status_code=status.HTTP_204_NO_CONTENT)
-def reimburse(entry_id: UUID, month: schemas.Month, data: schemas.SettlementIn, db: Db) -> None:
+def reimburse(
+    entry_id: UUID, month: schemas.Month, data: schemas.SettlementIn, db: Db, today: Today
+) -> None:
     entry = find_entry(db, entry_id)
     if entry.person is None or occurrence_offset(entry, month) is None:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Não há reembolso a receber neste mês."
         )
-    repository.set_settled(db, entry_id, month, data.settled, Reimbursement, today=date.today())
+    repository.set_settled(db, entry_id, month, data.settled, Reimbursement, today=today)
     db.commit()
 
 
@@ -245,72 +299,8 @@ def reimburse(entry_id: UUID, month: schemas.Month, data: schemas.SettlementIn, 
 
 
 @private.get("/months/{month}")
-def get_month(month: schemas.Month, db: Db) -> schemas.MonthOut:
-    entries = repository.load_entries(db)
-    settled = repository.load_settled(db)
-    reimbursed = repository.load_settled(db, Reimbursement)
-    summary = summarize_month(entries, settled, month, reimbursed)
-    goals = load_goals(db)
-    initial_investment = repository.load_initial_investment(db)
-    limits = {row.category: row.amount for row in db.scalars(select(CategoryLimit))}
-    voucher = repository.load_voucher(db)
-
-    occurrences = [
-        schemas.OccurrenceOut(
-            entry_id=entry.id,
-            kind=entry.kind,
-            description=entry.description,
-            category=goals[entry.category].name if entry.category in goals else entry.category,
-            payment_method=entry.payment_method,
-            amount=entry.amount,
-            due_date=due_date(month, entry.day),
-            occurred_on=occurrence_date(entry, month),
-            installment=installment_number(entry, month),
-            total_months=entry.total_months,
-            person=entry.person,
-            settled=(entry.id, month) in settled,
-            reimbursed=(entry.id, month) in reimbursed,
-            created_at=entry.created_at,
-        )
-        for entry in entries
-        if occurrence_offset(entry, month) is not None
-    ]
-    categories = [
-        schemas.CategoryTotal(
-            category=c, spent=summary.by_category.get(c, ZERO), limit=limits.get(c)
-        )
-        for c in EXPENSE_CATEGORIES
-    ]
-    return schemas.MonthOut(
-        summary=schemas.SummaryOut.model_validate(summary),
-        occurrences=sorted(occurrences, key=lambda o: o.due_date),
-        categories=sorted(categories, key=lambda c: c.spent, reverse=True),
-        payments=[
-            schemas.PaymentTotal(
-                payment_method=method,
-                count=use.count,
-                spent=use.spent,
-                third_party=use.third_party,
-                total=use.total,
-            )
-            for method, use in sorted(
-                summary.by_payment.items(), key=lambda item: item[1].total, reverse=True
-            )
-        ],
-        people=[
-            schemas.PersonTotal(
-                person=person, count=debt.count, total=debt.total, pending=debt.pending
-            )
-            for person, debt in sorted(summary.by_person.items())
-        ],
-        voucher=voucher and voucher_balance(*voucher, entries, settled, month),
-        saved=sum(
-            (goal.initial for goal in goals.values()),
-            sum(saved_by_category(entries, settled, month).values(), ZERO),
-        ),
-        invested=invested_balance(entries, settled, initial_investment, month),
-        initial_investment=initial_investment,
-    )
+def get_month(month: schemas.Month, db: Db, today: Today) -> schemas.MonthOut:
+    return month_out(db, month, today)
 
 
 @private.get("/years/{year}")
@@ -348,9 +338,9 @@ async def uploaded_backup(request: Request) -> backup.BackupFile:
 
 
 @private.get("/backup")
-def download_backup(db: Db) -> Response:
+def download_backup(db: Db, today: Today) -> Response:
     return Response(
-        backup.export_backup(db),
+        backup.export_backup(db, today),
         media_type="application/json",
         headers={
             "Content-Disposition": 'attachment; filename="PigBot_financas_backup.json"',
@@ -403,7 +393,8 @@ def put_voucher_config(data: schemas.VoucherConfigData, db: Db) -> schemas.Vouch
 
 
 def find_card(db: Session, payment_method: str) -> Card:
-    card = db.get(Card, payment_method)
+    # PostgreSQL refuses a NUL, so no card has it.
+    card = None if "\x00" in payment_method else db.get(Card, payment_method)
     if card is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Cartão não encontrado.")
     return card
@@ -440,9 +431,9 @@ def put_card(payment_method: str, data: schemas.CardIn, db: Db) -> None:
 
 
 @private.put("/cards/{payment_method}/active", status_code=status.HTTP_204_NO_CONTENT)
-def put_card_active(payment_method: str, data: schemas.CardActiveIn, db: Db) -> None:
+def put_card_active(payment_method: str, data: schemas.CardActiveIn, db: Db, today: Today) -> None:
     card = find_card(db, payment_method)
-    card.inactive_since = None if data.active else card.inactive_since or date.today()
+    card.inactive_since = None if data.active else card.inactive_since or today
     db.commit()
 
 
@@ -453,9 +444,11 @@ def get_card_entries(payment_method: str, db: Db) -> list[schemas.EntryOut]:
 
 
 @private.put("/invoices/{payment_method}/{month}", status_code=status.HTTP_204_NO_CONTENT)
-def put_invoice(payment_method: str, month: schemas.Month, data: schemas.InvoiceIn, db: Db) -> None:
+def put_invoice(
+    payment_method: str, month: schemas.Month, data: schemas.InvoiceIn, db: Db, today: Today
+) -> None:
     find_card(db, payment_method)
-    repository.set_invoice_paid(db, payment_method, month, data.paid, date.today())
+    repository.set_invoice_paid(db, payment_method, month, data.paid, today)
     db.commit()
 
 
@@ -480,12 +473,21 @@ def put_limit(category: Category, data: schemas.LimitIn, db: Db) -> None:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Só categorias de gasto têm limite."
         )
-    if data.amount is None:
-        existing = db.get(CategoryLimit, category)
-        if existing:
-            db.delete(existing)
+    save_limit(db, category, data.amount)
+    db.commit()
+
+
+def save_limit(db: Session, category: Category, amount: Decimal | None) -> None:
+    if amount is None:
+        db.execute(delete(CategoryLimit).filter_by(category=category))
     else:
-        db.merge(CategoryLimit(category=category, amount=data.amount))
+        db.merge(CategoryLimit(category=category, amount=amount))
+
+
+@private.put("/limits", status_code=status.HTTP_204_NO_CONTENT)
+def put_limits(data: schemas.LimitsIn, db: Db) -> None:
+    for category, amount in data.limits.items():
+        save_limit(db, category, amount)
     db.commit()
 
 
@@ -494,7 +496,7 @@ def get_goals(db: Db, month: schemas.Month | None = None) -> schemas.GoalsOut:
     """Goals with what had been saved by the end of the month, or in total without one."""
     entries, settled = repository.load_entries(db), repository.load_settled(db)
     saved_entries = saved_by_category(entries, settled, month)
-    stored = load_goals(db)
+    stored = repository.load_goals(db)
 
     def goal_out(goal: Goal) -> schemas.GoalOut:
         saved = goal.initial + saved_entries.pop(goal.category, ZERO)
@@ -551,7 +553,7 @@ def create_goal(data: schemas.GoalIn, db: Db) -> None:
     # One at a time, so that sending the same goal twice creates it once.
     db.execute(select(func.pg_advisory_xact_lock(GOALS_LOCK)))
     check_goal_name(db, data.name)
-    category = goal_category(data.name, load_goals(db))
+    category = goal_category(data.name, repository.load_goals(db))
     db.add(Goal(category=category, **data.model_dump()))
     db.commit()
 

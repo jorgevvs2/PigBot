@@ -2,6 +2,7 @@
 
 import json
 import re
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
@@ -14,7 +15,7 @@ from pydantic.alias_generators import to_camel
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app.domain.cards import card_key
+from app.domain.cards import card_key, fold_key
 from app.domain.enums import (
     EXPENSE_CATEGORIES,
     EXPENSE_KINDS,
@@ -31,7 +32,7 @@ from app.domain.enums import (
     goal_category,
 )
 from app.domain.months import due_date, first_day, format_month
-from app.domain.schedule import REPEATING_KINDS, occurrence_count, occurrence_offset
+from app.domain.schedule import occurrence_count, occurrence_offset, takes_day
 from app.persistence import repository
 from app.persistence.models import (
     Card,
@@ -231,7 +232,7 @@ def read_backup(content: bytes) -> BackupFile:
 type _Days = dict[str, date | None]  # By month. None when the day is unknown.
 
 
-def export_backup(db: Session) -> str:
+def export_backup(db: Session, today: date) -> str:
     # json only writes floats, so amounts go as marked text and lose the quotes afterwards.
     mark = uuid4().hex
 
@@ -286,7 +287,7 @@ def export_backup(db: Session) -> str:
             for payment in payments
         ],
         "alelo": {
-            "start": format_month(config.start_month if config else first_day(date.today())),
+            "start": format_month(config.start_month if config else first_day(today)),
             "opening": number(config and config.opening_balance),
             "monthly": number(config and config.monthly_credit),
             "day": config.credit_day if config else 23,
@@ -310,7 +311,7 @@ def export_backup(db: Session) -> str:
             {"category": limit.category, "amount": number(limit.amount)}
             for limit in db.scalars(select(CategoryLimit).order_by(CategoryLimit.category))
         ],
-        "source": {"name": "Pig Bot", "modified": date.today().isoformat()},
+        "source": {"name": "Pig Bot", "modified": today.isoformat()},
     }
     text = json.dumps(data, ensure_ascii=False, indent=2)
     return re.sub(rf'"{mark}(\d+(?:\.\d+)?)"', r"\1", text)
@@ -369,7 +370,7 @@ class _Translation:
     warnings: dict[str, None] = field(default_factory=dict)  # Ordered and without repetition.
     # Old files get the voucher rule. In newer ones, the person chose the category.
     voucher_rule: bool = True
-    # The key of each card, by its key in lower case.
+    # The key of each card, by its fold_key.
     cards: dict[str, str] = field(default_factory=dict)
 
     def warn(self, text: str) -> None:
@@ -403,7 +404,7 @@ class _Translation:
             return PaymentMethod.OTHER if record.otherMethod else unknown
         if name in PaymentMethod:
             return name
-        card = self.cards.get(name.casefold())
+        card = self.cards.get(fold_key(name))
         if card is None:
             becomes = f"vira “{unknown}”" if unknown else "fica em branco"
             self.warn(f"O pagamento “{name}” não existe aqui e {becomes}.")
@@ -449,19 +450,23 @@ def _translate_record(record: Record, translation: _Translation) -> Entry:
         total = record.paidBefore + record.months
     elif kind in (EntryKind.FIXED, EntryKind.FIXED_INCOME) and record.months != NO_END:
         total = record.months
+    method = translation.method(kind, record)
+    occurred_on = record.occurredOn
+    if method != record.method and not takes_day(kind, method):
+        occurred_on = None  # Its card is not here, and without one there is no first charge.
     try:
         data = EntryData(
             kind=kind,
             description=record.title,
             category=translation.category(kind, record.category, record.method),
-            payment_method=translation.method(kind, record),
+            payment_method=method,
             amount=record.amount,
             start_month=first_day(record.date),
             day=record.day or record.date.day,
             total_months=total,
             paid_before=record.paidBefore if kind is EntryKind.INSTALLMENT else 0,
             person=person,
-            occurred_on=record.occurredOn,
+            occurred_on=occurred_on,
             saved_from=record.savedFrom,
         )
     except ValidationError as error:
@@ -480,13 +485,14 @@ def _translate_record(record: Record, translation: _Translation) -> Entry:
 
 
 def _translate_cards(cards: list[CardRecord], stored: dict[str, str]) -> dict[str, Card]:
-    """By the key in lower case: cards that differ only in that are the same one."""
+    """By the fold_key: cards that differ only in what it ignores are the same one."""
     result: dict[str, Card] = {}
     for card in cards:
-        key = card.payment_method
+        # Older files have the key as it was typed.
+        key = unicodedata.normalize("NFC", card.payment_method)
         if card_key(key, ()) != key:
             raise BackupError(f"O cartão “{card.name}” não pode ter o código “{key}”.")
-        folded = key.casefold()
+        folded = fold_key(key)
         if folded in result:
             raise BackupError(f"O arquivo tem cartões repetidos: “{card.name}”.")
         # What the file does not say stays unset, and a merge keeps it.
@@ -531,13 +537,13 @@ def import_backup(
     """
     stored_cards: dict[str, str] = {}
     if not replace or file.cards is None:
-        stored_cards = {key.casefold(): key for key in db.scalars(select(Card.payment_method))}
+        stored_cards = {fold_key(key): key for key in db.scalars(select(Card.payment_method))}
     cards = _translate_cards(file.cards or [], stored_cards)
     known_cards = stored_cards | {key: card.payment_method for key, card in cards.items()}
     translation = _Translation(voucher_rule=file.categorySet != CATEGORY_SET, cards=known_cards)
     payments: dict[tuple[str, date], date | None] = {}
     for payment in file.invoicePayments or []:
-        if card := known_cards.get(payment.card.casefold()):
+        if card := known_cards.get(fold_key(payment.card)):
             payments[card, payment.month] = payment.paidOn
         else:
             translation.warn(
@@ -600,7 +606,7 @@ def import_backup(
         _settle_pix_ids(entries, current, translation)
         for id_, entry in entries.items():
             # Files from before these fields existed do not erase them.
-            if id_ in current and entry.kind not in REPEATING_KINDS:
+            if id_ in current and takes_day(entry.kind, entry.payment_method):
                 entry.occurred_on = entry.occurred_on or current[id_].occurred_on
             if id_ in current and entry.kind is EntryKind.CONTRIBUTION:
                 entry.saved_from = entry.saved_from or current[id_].saved_from
@@ -634,7 +640,7 @@ def import_backup(
             if file.invoicePayments is None:
                 # The file says nothing about them, so the cards that stay keep theirs.
                 for payment in db.scalars(select(InvoicePayment)):
-                    if card := known_cards.get(payment.payment_method.casefold()):
+                    if card := known_cards.get(fold_key(payment.payment_method)):
                         payments[card, payment.month] = payment.paid_on
             db.execute(delete(Card))  # Their payments go along.
         if file.invoicePayments is not None:

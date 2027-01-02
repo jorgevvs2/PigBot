@@ -9,6 +9,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.cli import set_user
+from app.clock import local_today
 from app.domain.invoices import UNKNOWN_DAY
 from app.domain.money import money_timeline
 from app.main import app
@@ -556,7 +557,7 @@ def test_inactive_card_keeps_its_history_and_can_return(client: TestClient, db: 
         return client.get("/api/cards").json()[0]["inactive_since"]
 
     assert client.put(url, json={"active": False}).status_code == 204
-    assert since() == date.today().isoformat()
+    assert since() == local_today().isoformat()
     db.execute(update(Card).values(inactive_since=date(2026, 5, 4)))
     db.commit()
     client.put(url, json={"active": False})
@@ -575,7 +576,7 @@ def test_inactive_card_keeps_its_history_and_can_return(client: TestClient, db: 
 def test_paying_an_invoice_is_idempotent_and_reversible(client: TestClient, db: Session) -> None:
     client.post("/api/cards", json=new_card())
     url = "/api/invoices/Viagens/2027-01"
-    key, today = ("Viagens", date(2027, 1, 1)), date.today()
+    key, today = ("Viagens", date(2027, 1, 1)), local_today()
 
     def payments() -> dict[tuple[str, date], date]:
         db.rollback()
@@ -638,7 +639,7 @@ def test_confirmations_keep_the_first_day(client: TestClient, db: Session) -> No
     for path, table in (("settlements", Settlement), ("reimbursements", Reimbursement)):
         url = f"/api/entries/{data['id']}/{path}/2027-01"
         client.put(url, json={"settled": True})
-        assert db.scalars(select(table.settled_on)).one() == date.today()
+        assert db.scalars(select(table.settled_on)).one() == local_today()
         db.execute(update(table).values(settled_on=date(2026, 5, 4)))
         db.commit()
         client.put(url, json={"settled": True})
@@ -649,3 +650,244 @@ def test_confirmations_keep_the_first_day(client: TestClient, db: Session) -> No
 def test_entry_created_as_paid_does_not_invent_the_day(client: TestClient, db: Session) -> None:
     client.post("/api/entries", json=payload(settled=True))
     assert db.scalars(select(Settlement.settled_on)).one() is None
+
+
+# What the new site sends
+
+
+OCTOBER_18 = date(2026, 10, 18)
+
+
+@pytest.fixture
+def october_18(client: TestClient) -> None:
+    app.dependency_overrides[local_today] = lambda: OCTOBER_18
+
+
+def purchase(**changes: Any) -> dict[str, Any]:
+    return {
+        "id": str(uuid4()),
+        "kind": "single",
+        "description": "Tênis",
+        "category": "Outras",
+        "payment_method": "Viagens",
+        "amount": "90",
+        "occurred_on": "2026-10-11",
+    } | changes
+
+
+@pytest.mark.parametrize(
+    ("changes", "start", "day", "occurred_on"),
+    [
+        ({}, "2026-10", 20, "2026-10-11"),
+        # A purchase on the closing day is already in the next invoice.
+        ({"occurred_on": "2026-10-12"}, "2026-11", 20, "2026-10-12"),
+        ({"occurred_on": "2026-12-12"}, "2027-01", 20, "2026-12-12"),
+        ({"kind": "fixed"}, "2026-10", 20, "2026-10-11"),
+        ({"payment_method": "Pix"}, "2026-10", 11, "2026-10-11"),
+        ({"payment_method": "Alelo"}, "2026-10", 11, "2026-10-11"),
+        # Every month has its own date, so this one is only the first.
+        ({"payment_method": "Pix", "kind": "fixed"}, "2026-10", 11, None),
+    ],
+)
+def test_server_decides_the_invoice_of_a_card_purchase(
+    client: TestClient,
+    october_18: None,
+    changes: dict[str, Any],
+    start: str,
+    day: int,
+    occurred_on: str | None,
+) -> None:
+    client.post("/api/cards", json=new_card())
+    response = client.post("/api/expenses", json=purchase(**changes))
+    assert response.status_code == 201, response.text
+    entry = response.json()
+    assert (entry["start_month"], entry["day"]) == (start, day)
+    assert (entry["occurred_on"], entry["settled_count"]) == (occurred_on, 0)
+
+
+def test_partly_paid_purchase_across_the_year(client: TestClient, october_18: None) -> None:
+    client.post("/api/cards", json=new_card())
+    data = purchase(kind="installment", occurred_on="2026-10-12", total_months=5, paid_before=2)
+
+    entry = client.post("/api/expenses", json=data).json()
+
+    # The first invoice was November's, so the third installment is in January's.
+    assert (entry["start_month"], entry["last_month"]) == ("2027-01", "2027-03")
+    counted = {
+        value: [(m["installment"], m["settle_month"]) for m in month(client, value)["movements"]]
+        for value in ("2026-11", "2026-12", "2027-01", "2027-02", "2027-03")
+    }
+    assert counted == {
+        "2026-11": [],
+        "2026-12": [(3, "2027-01")],
+        "2027-01": [(4, "2027-02")],
+        "2027-02": [(5, "2027-03")],
+        "2027-03": [],
+    }
+
+
+def test_partly_paid_purchase_without_a_card(client: TestClient, october_18: None) -> None:
+    data = purchase(kind="installment", payment_method="Boleto", total_months=4, paid_before=3)
+    entry = client.post("/api/expenses", json=data).json()
+    assert (entry["start_month"], entry["last_month"], entry["day"]) == ("2027-01", "2027-01", 11)
+
+
+def test_card_needs_its_dates(client: TestClient, october_18: None) -> None:
+    client.post("/api/cards", json=new_card(closing_day=None, due_day=None))
+    for method in ("Viagens", "Itaú"):
+        response = client.post("/api/expenses", json=purchase(payment_method=method))
+        assert response.status_code == 422
+        assert response.json()["detail"] == (
+            "Informe o fechamento e o vencimento deste cartão antes de lançar."
+        )
+    response = client.post("/api/expenses", json=purchase(payment_method="Inventado"))
+    assert response.json()["detail"] == "Esta forma de pagamento não existe."
+    assert client.get("/api/entries").json() == []
+
+
+def test_sending_the_same_expense_twice_keeps_one(client: TestClient, october_18: None) -> None:
+    client.post("/api/cards", json=new_card())
+    data = purchase()
+    first = client.post("/api/expenses", json=data)
+    with ThreadPoolExecutor() as pool:
+        again = list(pool.map(lambda _: client.post("/api/expenses", json=data), range(4)))
+
+    assert {answer.status_code for answer in again} == {201}
+    assert all(answer.json() == first.json() for answer in again)
+    assert len(client.get("/api/entries").json()) == 1
+
+
+def test_late_retry_does_not_undo_an_edit(client: TestClient, october_18: None) -> None:
+    client.post("/api/cards", json=new_card())
+    data = purchase()
+    entry = client.post("/api/expenses", json=data).json()
+    edited = {k: v for k, v in entry.items() if k not in ("id", "last_month", "settled_count")}
+    client.put(f"/api/entries/{data['id']}", json=edited | {"amount": "75"})
+    # Not even when the card can no longer take purchases.
+    dates = {k: v for k, v in new_card(closing_day=None, due_day=None).items() if k != "id"}
+    assert client.put("/api/cards/Viagens", json=dates).status_code == 204
+
+    response = client.post("/api/expenses", json=data)
+
+    assert (response.status_code, response.json()["amount"]) == (201, "75.00")
+    assert [e["amount"] for e in client.get("/api/entries").json()] == ["75.00"]
+
+
+@pytest.mark.parametrize(
+    ("occurred_on", "accepted"),
+    [
+        ("2021-10-17", False),
+        ("2021-10-18", True),
+        ("2027-10-18", True),
+        ("2027-10-19", False),
+    ],
+)
+def test_expense_far_from_today_is_refused(
+    client: TestClient, october_18: None, occurred_on: str, accepted: bool
+) -> None:
+    client.post("/api/cards", json=new_card())
+    response = client.post("/api/expenses", json=purchase(occurred_on=occurred_on))
+    assert response.status_code == (201 if accepted else 422)
+    if not accepted:
+        assert "Confira a data" in response.json()["detail"]
+    # Only this form is so strict: other ones may register what is old.
+    old = payload(payment_method="Viagens", occurred_on=occurred_on)
+    assert client.post("/api/entries", json=old).status_code == 201
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"kind": "income", "category": "Outras"},
+        {"kind": "installment"},
+        {"kind": "installment", "total_months": 3, "paid_before": 3},
+        {"paid_before": 1},
+        {"total_months": 3},
+        {"category": "Salário"},
+        {"payment_method": None},
+        {"amount": "0"},
+        {"occurred_on": None},
+        {"person": "a\x00b"},
+        {"description": "a\x00b"},
+    ],
+)
+def test_invalid_expenses_are_rejected(
+    client: TestClient, october_18: None, changes: dict[str, Any]
+) -> None:
+    client.post("/api/cards", json=new_card())
+    assert client.post("/api/expenses", json=purchase(**changes)).status_code == 422
+    assert client.get("/api/entries").json() == []
+
+
+def test_new_routes_require_login(anonymous: TestClient) -> None:
+    assert anonymous.post("/api/expenses", json=purchase()).status_code == 401
+    assert anonymous.put("/api/limits", json={"limits": {}}).status_code == 401
+
+
+def test_limits_are_saved_together_or_not_at_all(client: TestClient) -> None:
+    def limits() -> dict[str, str]:
+        found = month(client)["spending"]
+        return {s["category"]: s["limit"] for s in found if s["limit"] is not None}
+
+    def save(**values: str | None) -> int:
+        return client.put("/api/limits", json={"limits": values}).status_code
+
+    assert save(Casa="1300", Lazer="300") == 204
+    assert limits() == {"Casa": "1300.00", "Lazer": "300.00"}
+
+    for wrong in ({"Salário": "5"}, {"Mercado": "0"}, {"Mercado": "1.234"}, {"Inventada": "1"}):
+        assert save(Casa="1", Lazer=None, **wrong) == 422
+        assert limits() == {"Casa": "1300.00", "Lazer": "300.00"}
+
+    for _ in range(2):
+        # What is left out stays as it was.
+        assert save(Lazer=None, Pets="250") == 204
+        assert limits() == {"Casa": "1300.00", "Pets": "250.00"}
+
+
+def test_income_enters_in_the_month_of_its_day(client: TestClient, db: Session) -> None:
+    data = payload(kind="income", category="Outras", occurred_on="2027-02-10")
+    response = client.post("/api/entries", json=data)
+    assert response.status_code == 422
+    assert response.json()["detail"] == (
+        "A data da receita precisa ser do mesmo mês em que ela entra."
+    )
+    assert client.post("/api/entries", json=data | {"start_month": "2027-02"}).status_code == 201
+    url = f"/api/entries/{data['id']}"
+    assert client.put(url, json=data).status_code == 422
+
+    # One that was saved like this before can still be edited.
+    db.execute(update(Entry).values(start_month=date(2027, 1, 1)))
+    db.commit()
+    assert client.put(url, json=data | {"amount": "5"}).json()["amount"] == "5.00"
+    assert client.put(url, json=data | {"occurred_on": "2027-03-10"}).status_code == 422
+
+
+@pytest.mark.parametrize("name", ["a\x00b", "a\nb", "a\x7fb", "a\x85b"])
+def test_control_characters_are_refused(client: TestClient, name: str) -> None:
+    assert client.post("/api/cards", json=new_card(name)).status_code == 422
+    assert client.post("/api/goals", json={"name": name, "target": None}).status_code == 422
+    assert client.post("/api/entries", json=payload(person=name)).status_code == 422
+
+
+def test_card_key_with_a_control_character_is_not_found(client: TestClient) -> None:
+    client.post("/api/cards", json=new_card())
+    for key in ("a%00b", "a%0Ab"):
+        assert client.get(f"/api/cards/{key}/entries").status_code == 404
+        assert client.put(f"/api/cards/{key}/active", json={"active": True}).status_code == 404
+        assert client.put(f"/api/invoices/{key}/2027-01", json={"paid": True}).status_code == 404
+
+
+def test_options_leave_out_every_inactive_card(client: TestClient) -> None:
+    for name in ("Nubank", "Itaú", "Viagens"):
+        client.post("/api/cards", json=new_card(name))
+    for name in ("Nubank", "Viagens"):
+        client.put(f"/api/cards/{name}/active", json={"active": False})
+
+    methods = client.get("/api/options").json()["payment_methods"]
+    assert "Nubank" not in methods and "Viagens" not in methods
+    # A known card without a row was never made inactive.
+    assert {"Itaú", "Mercado Pago", "Pix"} <= set(methods)
+
+    client.put("/api/cards/Nubank/active", json={"active": True})
+    assert "Nubank" in client.get("/api/options").json()["payment_methods"]

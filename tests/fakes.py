@@ -18,6 +18,7 @@ class FakeEntry:
     person: str | None = None
     day: int = 5
     occurred_on: date | None = None
+    description: str = "Lançamento"
     saved_from: str | None = None
     created_at: datetime = datetime(2027, 1, 1, tzinfo=UTC)
     id: UUID = field(default_factory=uuid4)

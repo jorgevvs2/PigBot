@@ -1,3 +1,4 @@
+import unicodedata
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Self
@@ -14,16 +15,21 @@ from pydantic import (
     model_validator,
 )
 
+from app.domain.bills import BillKind
 from app.domain.cards import KEY_LENGTH, CardColor
 from app.domain.enums import (
     CATEGORY_LENGTH,
+    EXPENSE_CATEGORIES,
     EXPENSE_KINDS,
+    Category,
     EntryKind,
     is_valid_category,
 )
 from app.domain.goals import ACCUMULATED
+from app.domain.insights import Mood, RemarkKind
+from app.domain.invoices import InvoiceStatus
 from app.domain.months import first_day, format_month, parse_month
-from app.domain.schedule import REPEATING_KINDS
+from app.domain.schedule import REPEATING_KINDS, takes_day
 
 Month = Annotated[
     date,
@@ -33,7 +39,25 @@ Month = Annotated[
 ]
 Amount = Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=2)]
 AmountOrZero = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
-ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+
+
+def _refuse_control_characters(text: str) -> str:
+    if any(unicodedata.category(character) == "Cc" for character in text):
+        raise ValueError("O texto tem caracteres inválidos.")
+    return text
+
+
+def _refuse_nul(text: str) -> str:
+    if "\x00" in text:  # PostgreSQL cannot store it.
+        raise ValueError("O texto tem caracteres inválidos.")
+    return text
+
+
+ShortText = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=80),
+    AfterValidator(_refuse_control_characters),
+]
 Day = Annotated[date, Field(ge=date(2000, 1, 1), le=date(2100, 12, 31))]
 
 
@@ -49,22 +73,22 @@ class UserOut(BaseModel):
     display_name: str
 
 
-class EntryData(BaseModel):
+class EntryBase(BaseModel):
+    """What every way of registering an entry asks for."""
+
     kind: EntryKind
     description: Annotated[
-        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
+        AfterValidator(_refuse_nul),
     ]
     category: str = Field(max_length=CATEGORY_LENGTH)
     # Who saves it must check that it exists: cards are in the database.
     payment_method: str | None = Field(default=None, max_length=KEY_LENGTH)
     amount: Amount
-    start_month: Month
-    day: int = Field(ge=1, le=31)
     total_months: int | None = Field(default=None, ge=1, le=120)
     paid_before: int = Field(default=0, ge=0)
     person: ShortText | None = None
-    occurred_on: Day | None = None
-    saved_from: ShortText | None = None
 
     @model_validator(mode="after")
     def check_kind_rules(self) -> Self:
@@ -86,7 +110,19 @@ class EntryData(BaseModel):
                 raise ValueError("Só compras parceladas têm parcelas já pagas.")
             if self.total_months is not None and self.kind not in REPEATING_KINDS:
                 raise ValueError("Este tipo acontece uma única vez.")
-        if self.occurred_on is not None and self.kind in REPEATING_KINDS:
+        return self
+
+
+class EntryData(EntryBase):
+    start_month: Month
+    day: int = Field(ge=1, le=31)
+    # The day it happened. For a fixed expense on a card, the day of the first charge.
+    occurred_on: Day | None = None
+    saved_from: ShortText | None = None
+
+    @model_validator(mode="after")
+    def check_day_and_origin(self) -> Self:
+        if self.occurred_on is not None and not takes_day(self.kind, self.payment_method):
             raise ValueError("Lançamentos fixos acontecem todo mês, sem uma data única.")
         if self.saved_from is not None:
             if self.kind is not EntryKind.CONTRIBUTION:
@@ -101,6 +137,19 @@ class EntryCreate(EntryData):
     # Confirm the first month together with the creation.
     settled: bool = False
     reimbursed: bool = False
+
+
+class ExpenseIn(EntryBase):
+    """A purchase as the person tells it. The server finds out its first month and its day."""
+
+    id: UUID
+    occurred_on: Day
+
+    @model_validator(mode="after")
+    def check_expense(self) -> Self:
+        if self.kind not in EXPENSE_KINDS:
+            raise ValueError("Aqui só entram gastos.")
+        return self
 
 
 class EntryOut(EntryData):
@@ -196,6 +245,133 @@ class VoucherOut(BaseModel):
     forecast: Decimal
 
 
+class MoneyOut(BaseModel):
+    """The money we have. An empty month has zeros, and never an error."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    month: Month
+    carried: Decimal
+    salary: Decimal
+    salary_pending: Decimal  # Every income whose day has not come, one-off ones too.
+    extra: Decimal
+    saved: Decimal
+    fixed: Decimal
+    installments: Decimal
+    single: Decimal
+    by_category: dict[str, Decimal]
+    forecast: bool  # A future month, where every income already counts.
+    received: Decimal
+    spent: Decimal
+    balance: Decimal
+    mood: Mood
+
+
+class SalaryOut(BaseModel):
+    entry_id: UUID
+    description: str
+    amount: Decimal
+    due_date: date
+    received: bool  # Its day has come. Nobody confirms it.
+
+
+class MovementOut(OccurrenceOut):
+    """An entry in the month in which it counts, which may be before its invoice."""
+
+    # The month of its confirmations: the one to use in /settlements and /reimbursements.
+    settle_month: Month
+    # Its day in this month. None for a card purchase of which only the invoice is known.
+    charged_on: date | None
+
+
+class SpendingOut(BaseModel):
+    category: str
+    spent: Decimal  # From the money we have: no voucher, and nothing bought for other people.
+    limit: Decimal | None
+    remaining: Decimal | None  # Negative when it went over the limit.
+
+
+class KindTotalOut(BaseModel):
+    kind: EntryKind
+    total: Decimal
+    count: int
+    examples: list[str]
+
+
+class InvoiceOut(BaseModel):
+    """Closing, due day and progress are None when the card has no dates."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    card: str
+    month: Month  # The one in which it is due.
+    status: InvoiceStatus | None  # None when it is not paid and the card has no dates.
+    closes_on: date | None
+    due_on: date | None
+    paid_on: date | None  # None also when it was paid on an unknown day.
+    progress: int | None
+    total: Decimal
+    ours: Decimal
+    others: Decimal
+    entries: list[MovementOut]
+
+
+class VoucherMonthOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    carried: Decimal
+    credit: Decimal
+    credit_received: bool  # False in a future month, whose balance counts the credit anyway.
+    credit_day: int
+    spent: Decimal  # Purchases for other people too.
+    balance: Decimal
+
+
+class MonthAmountOut(BaseModel):
+    month: Month
+    amount: Decimal
+
+
+class ReceivableOut(BaseModel):
+    entry_id: UUID
+    settle_month: Month
+    person: str
+    description: str
+    payment_method: str
+    amount: Decimal
+    received: bool
+    received_on: date | None  # None also when it was received on an unknown day.
+
+
+class BillOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    key: str
+    kind: BillKind
+    entry_id: UUID | None  # Of a fixed expense, to confirm it.
+    month: Month  # The one in which it is confirmed. It may be before the month on screen.
+    name: str
+    category: str | None
+    card: str | None
+    due_on: date | None  # None for a card without dates.
+    paid: bool
+    paid_on: date | None  # None also when it was paid on an unknown day.
+    amount: Decimal
+    late: bool
+
+
+class RemarkOut(BaseModel):
+    """The site writes the sentence."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    kind: RemarkKind
+    category: str | None  # None when it is about the whole month.
+    amount: Decimal | None
+    # The one compared with, or the one that follows a closed month.
+    month: Month | None
+
+
 class MonthOut(BaseModel):
     summary: SummaryOut
     occurrences: list[OccurrenceOut]
@@ -206,6 +382,19 @@ class MonthOut(BaseModel):
     saved: Decimal
     invested: Decimal
     initial_investment: Decimal
+    # What the new pages show.
+    today: date
+    money: MoneyOut
+    salaries: list[SalaryOut]
+    movements: list[MovementOut]
+    spending: list[SpendingOut]
+    kinds: list[KindTotalOut]
+    invoices: list[InvoiceOut]
+    vale: VoucherMonthOut | None
+    upcoming_installments: list[MonthAmountOut]
+    receivables: list[ReceivableOut]
+    bills: list[BillOut]
+    remarks: list[RemarkOut]
 
 
 class VoucherCreditIn(BaseModel):
@@ -257,6 +446,18 @@ class InvoiceIn(BaseModel):
 
 class LimitIn(BaseModel):
     amount: Amount | None
+
+
+class LimitsIn(BaseModel):
+    """None takes the limit away. A category left out keeps its own."""
+
+    limits: dict[Category, Amount | None]
+
+    @model_validator(mode="after")
+    def check_categories(self) -> Self:
+        if not set(self.limits) <= set(EXPENSE_CATEGORIES):
+            raise ValueError("Só categorias de gasto têm limite.")
+        return self
 
 
 class GoalIn(BaseModel):

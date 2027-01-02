@@ -14,6 +14,7 @@ from app.domain.summary import ZERO, Settled, VoucherCredit, VoucherRules
 from app.persistence.models import (
     Card,
     Entry,
+    Goal,
     InvestmentConfig,
     InvoicePayment,
     Reimbursement,
@@ -31,6 +32,10 @@ def load_entries(db: Session) -> list[Entry]:
             )
         )
     )
+
+
+def load_goals(db: Session) -> dict[str, Goal]:
+    return {goal.category: goal for goal in db.scalars(select(Goal).order_by(Goal.name))}
 
 
 type Confirmation = type[Settlement] | type[Reimbursement]

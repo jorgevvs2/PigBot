@@ -5,7 +5,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from app.domain.cards import invoice_month
+from app.domain.cards import card_key, invoice_month
 
 
 @pytest.mark.parametrize(
@@ -111,3 +111,11 @@ def test_cards_require_login(anonymous: TestClient) -> None:
     assert anonymous.put("/api/cards/Nubank/active", json={}).status_code == 401
     assert anonymous.get("/api/cards/Nubank/entries").status_code == 401
     assert anonymous.put("/api/invoices/Nubank/2027-01", json={}).status_code == 401
+
+
+def test_card_key_does_not_depend_on_how_the_accent_was_typed(client: TestClient) -> None:
+    composed, decomposed = "Cart\u00e3o", "Carta\u0303o"
+    assert card_key(decomposed, ()) == composed
+    assert card_key(composed, [decomposed]) == f"{composed} 2"
+    assert card_key("Itau\u0301", ()) == "Itaú"
+    assert [add(client, name) for name in (decomposed, composed)] == [composed, f"{composed} 2"]

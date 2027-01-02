@@ -1,6 +1,7 @@
 """Credit cards, and the month in which the invoice of a purchase is due."""
 
 import re
+import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
@@ -32,16 +33,21 @@ def is_card(method: str | None) -> bool:
     return method is not None and (method not in PaymentMethod or method in CARD_METHODS)
 
 
+def fold_key(key: str) -> str:
+    """Two keys that only differ in letter case, or in how an accent was typed, are the same."""
+    return unicodedata.normalize("NFC", key).casefold()
+
+
 def card_key(name: str, taken: Iterable[str]) -> str:
     """The payment method of a new card: its name, with a number when that is taken.
 
     Whatever the letter case, it is never another card nor something like Pix, which is no card.
     """
     # The key goes in the address of the API, where a slash or only dots would not work.
-    base = re.sub(r"[/\\]", "-", name)[:KEY_LENGTH].strip()
+    base = re.sub(r"[/\\]", "-", unicodedata.normalize("NFC", name))[:KEY_LENGTH].strip()
     if not any(character.isalnum() for character in base):
         base = "Cartão"
-    used = {key.casefold() for key in taken}
+    used = {fold_key(key) for key in taken}
     used |= {method.casefold() for method in PaymentMethod if method not in CARD_METHODS}
     # The bot looks for the cards it knows by their exact name.
     key = next((card.value for card in CARD_METHODS if card.casefold() == base.casefold()), base)

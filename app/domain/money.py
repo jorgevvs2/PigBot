@@ -58,7 +58,7 @@ class VoucherMonth:
     balance: Decimal
 
 
-def _counts(entry: EntryLike, settled: Settled) -> bool:
+def counts_as_money(entry: EntryLike, settled: Settled) -> bool:
     """Whether the entry changes the money we have."""
     if entry.kind in EXPENSE_KINDS:
         return not entry.person and entry.payment_method != PaymentMethod.ALELO
@@ -67,7 +67,7 @@ def _counts(entry: EntryLike, settled: Settled) -> bool:
     return entry.kind in _SAVED_SIGNS and (entry.id, entry.start_month) in settled
 
 
-def _is_salary(entry: EntryLike) -> bool:
+def is_salary(entry: EntryLike) -> bool:
     return entry.kind is EntryKind.FIXED_INCOME or entry.category == Category.SALARY
 
 
@@ -88,7 +88,7 @@ def _money_month(
             saved += _SAVED_SIGNS[entry.kind] * entry.amount
         elif not forecast and occurrence_date(entry, month) > today:
             pending += entry.amount
-        elif _is_salary(entry):
+        elif is_salary(entry):
             salary += entry.amount
         else:
             extra += entry.amount
@@ -111,7 +111,7 @@ def money_timeline(
     entries: Iterable[EntryLike], settled: Settled, until: date, today: date
 ) -> dict[date, MoneyMonth]:
     """Every month from the first one with something that counts. Empty when none does."""
-    counted = [entry for entry in entries if _counts(entry, settled)]
+    counted = [entry for entry in entries if counts_as_money(entry, settled)]
     timeline: dict[date, MoneyMonth] = {}
     if not counted:
         return timeline
@@ -126,6 +126,11 @@ def money_timeline(
         pending += money.salary_pending
         month = add_months(month, 1)
     return timeline
+
+
+def empty_month(month: date, today: date) -> MoneyMonth:
+    """A month that the timeline does not have."""
+    return _money_month((), month, ZERO, today)
 
 
 def voucher_month(

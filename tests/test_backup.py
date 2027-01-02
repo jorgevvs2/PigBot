@@ -9,6 +9,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from app.clock import local_today
+from app.main import app
 from app.persistence.models import (
     Card,
     Entry,
@@ -810,3 +812,55 @@ def test_entries_registered_together_have_a_fixed_order(client: TestClient) -> N
     ids = [f"54f0d754-0a5f-4ce7-94bc-40c0245acc5{n}" for n in (3, 1, 4, 0, 2)]
     send(client, backup(*(record(id=id_) for id_ in ids)))
     assert [r["id"] for r in export(client)["records"]] == sorted(ids)
+
+
+def test_first_charge_of_a_fixed_card_expense_survives_the_backup(client: TestClient) -> None:
+    fixed = {"type": "Fixo", "method": "Nubank", "months": 360, "paid": []}
+    send(client, backup(record(**fixed, occurredOn="2026-12-20")))
+    assert by_id(export(client))["planner-1"]["occurredOn"] == "2026-12-20"
+
+    # A file from before this date existed does not erase it.
+    send(client, backup(record(**fixed)))
+    assert by_id(export(client))["planner-1"]["occurredOn"] == "2026-12-20"
+
+    # Out of the card, every month has its own date.
+    assert send(client, backup(record(**fixed | {"method": "Pix"}))).status_code == 200
+    assert "occurredOn" not in by_id(export(client))["planner-1"]
+
+
+def test_fixed_expense_of_an_unknown_card_is_still_imported(client: TestClient) -> None:
+    fixed = record(type="Fixo", method="Viagens", months=360, paid=[], occurredOn="2026-12-20")
+    response = send(client, backup(fixed))
+    assert response.status_code == 200, response.text
+    assert "Viagens" in response.json()["warnings"][0]
+    exported = by_id(export(client))["planner-1"]
+    assert (exported["method"], exported.get("occurredOn")) == ("Outro", None)
+
+
+def test_old_income_dated_in_another_month_is_still_imported(client: TestClient) -> None:
+    gift = record(type="Receita avulsa", category="Outras", occurredOn="2027-02-10")
+    assert send(client, backup(gift)).status_code == 200
+    assert by_id(export(client))["planner-1"]["occurredOn"] == "2027-02-10"
+
+
+def test_card_key_with_a_decomposed_accent_is_still_imported(
+    client: TestClient, db: Session
+) -> None:
+    """Keys were saved as they were typed before."""
+    typed, composed = "Carta\u0303o", "Cart\u00e3o"
+    card = CARD | {"name": typed, "paymentMethod": typed}
+    file = backup(record(method=typed), cards=[card], invoicePayments=[PAID | {"card": typed}])
+
+    for _ in range(2):
+        response = send(client, file)
+        assert (response.status_code, response.json()["warnings"]) == (200, [])
+        assert [c["payment_method"] for c in rows(db, Card)] == [composed]
+        assert by_id(export(client))["planner-1"]["method"] == composed
+        assert export(client)["invoicePayments"][0]["card"] == composed
+
+
+def test_backup_is_dated_in_brazil(client: TestClient) -> None:
+    app.dependency_overrides[local_today] = lambda: date(2026, 9, 30)
+    exported = export(client)
+    assert exported["source"]["modified"] == "2026-09-30"
+    assert exported["alelo"]["start"] == "2026-09"
