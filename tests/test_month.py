@@ -1,17 +1,15 @@
 """What GET /months/{month} tells the pages of the new site."""
 
-from collections.abc import Iterator
-from contextlib import contextmanager
 from datetime import date
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, event, update
+from sqlalchemy import Engine, update
 from sqlalchemy.orm import Session
 
 from app.persistence.models import Reimbursement
-from tests.api_helpers import OCTOBER_18, add, add_card, month, payload
+from tests.api_helpers import OCTOBER_18, add, add_card, counted_queries, month, payload
 
 pytestmark = pytest.mark.usefixtures("october_18")
 
@@ -327,20 +325,6 @@ def test_remarks_reach_the_site(client: TestClient) -> None:
         {"kind": "over_limit", "category": "Lazer", "amount": "50.00", "month": None},
         {"kind": "per_day", "category": None, "amount": "100.00", "month": None},
     ]
-
-
-@contextmanager
-def counted_queries(engine: Engine) -> Iterator[list[str]]:
-    queries: list[str] = []
-
-    def count(_connection, _cursor, statement: str, *_rest: Any) -> None:
-        queries.append(statement)
-
-    event.listen(engine, "before_cursor_execute", count)
-    try:
-        yield queries
-    finally:
-        event.remove(engine, "before_cursor_execute", count)
 
 
 def test_number_of_queries_does_not_grow(client: TestClient, engine: Engine) -> None:

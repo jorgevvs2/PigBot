@@ -1,10 +1,13 @@
 """Requests that several tests of the API make."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import date
 from typing import Any
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
+from sqlalchemy import Engine, event
 
 # The day of the fixture october_18, which is also the one of the design.
 OCTOBER_18 = date(2026, 10, 18)
@@ -44,3 +47,17 @@ def add(client: TestClient, **changes: Any) -> dict[str, Any]:
 def add_card(client: TestClient, name: str, closing_day: int | None, due_day: int | None) -> None:
     card = new_card(name, closing_day=closing_day, due_day=due_day)
     assert client.post("/api/cards", json=card).status_code == 201
+
+
+@contextmanager
+def counted_queries(engine: Engine) -> Iterator[list[str]]:
+    queries: list[str] = []
+
+    def count(_connection, _cursor, statement: str, *_rest: Any) -> None:
+        queries.append(statement)
+
+    event.listen(engine, "before_cursor_execute", count)
+    try:
+        yield queries
+    finally:
+        event.remove(engine, "before_cursor_execute", count)

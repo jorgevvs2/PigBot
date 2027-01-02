@@ -1,10 +1,11 @@
 """The money we have: what is left of each month goes on to the next one."""
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Container, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from uuid import UUID
 
 from app.domain.enums import (
     EXPENSE_KINDS,
@@ -14,7 +15,13 @@ from app.domain.enums import (
     PaymentMethod,
 )
 from app.domain.months import add_months, due_date
-from app.domain.schedule import EntryLike, counted_occurrence, counting_shift, occurrence_date
+from app.domain.schedule import (
+    EntryLike,
+    counted_occurrence,
+    counting_shift,
+    occurrence_date,
+    occurrences_until,
+)
 from app.domain.summary import ZERO, Settled, VoucherCredit, VoucherRules
 
 # What each kind takes from the money of the month and puts in the savings.
@@ -71,6 +78,26 @@ def is_salary(entry: EntryLike) -> bool:
     return entry.kind is EntryKind.FIXED_INCOME or entry.category == Category.SALARY
 
 
+def already_counts(entry: EntryLike, month: date, today: date) -> bool:
+    """Whether it changed the money until today. Only an income waits for its day."""
+    if entry.kind in INCOME_KINDS and occurrence_date(entry, month) > today:
+        return False
+    return month <= today
+
+
+def pending_refunds[E: EntryLike](
+    entries: Iterable[E], reimbursed: Container[tuple[UUID, date]], month: date
+) -> list[tuple[E, date]]:
+    """What other people still have to give back, of purchases counted up to the month."""
+    return [
+        (entry, scheduled)
+        for entry in entries
+        if entry.person and entry.kind in EXPENSE_KINDS
+        for scheduled in occurrences_until(entry, add_months(month, counting_shift(entry)))
+        if (entry.id, scheduled) not in reimbursed
+    ]
+
+
 def _money_month(
     entries: Iterable[EntryLike], month: date, carried: Decimal, today: date
 ) -> MoneyMonth:
@@ -86,7 +113,7 @@ def _money_month(
             by_category[entry.category] += entry.amount
         elif entry.kind in _SAVED_SIGNS:
             saved += _SAVED_SIGNS[entry.kind] * entry.amount
-        elif not forecast and occurrence_date(entry, month) > today:
+        elif not forecast and not already_counts(entry, month, today):
             pending += entry.amount
         elif is_salary(entry):
             salary += entry.amount
@@ -133,6 +160,15 @@ def empty_month(month: date, today: date) -> MoneyMonth:
     return _money_month((), month, ZERO, today)
 
 
+def voucher_credit(
+    rules: VoucherRules, credits: Mapping[date, VoucherCredit], month: date, today: date
+) -> tuple[Decimal, bool]:
+    """The credit of a month, and whether its day has come."""
+    adjusted = credits.get(month)
+    amount = adjusted.amount if adjusted else rules.monthly_credit
+    return amount, due_date(month, rules.credit_day) <= today
+
+
 def voucher_month(
     rules: VoucherRules,
     credits: Mapping[date, VoucherCredit],
@@ -150,9 +186,7 @@ def voucher_month(
     ]
     current, balance, pending = rules.start_month, rules.opening_balance, ZERO
     while True:
-        adjusted = credits.get(current)
-        credit = adjusted.amount if adjusted else rules.monthly_credit
-        received = due_date(current, rules.credit_day) <= today
+        credit, received = voucher_credit(rules, credits, current, today)
         carried = balance
         if current > today:
             carried, pending = carried + pending, ZERO

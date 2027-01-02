@@ -55,10 +55,12 @@ from app.persistence.models import (
 )
 from app.web import auth, schemas
 from app.web.month import month_out
+from app.web.year import year_out
 
 Db = Annotated[Session, Depends(get_db)]
 CurrentUser = Annotated[User, Depends(auth.current_user)]
 Today = Annotated[date, Depends(local_today)]
+Year = Annotated[int, PathParam(ge=2000, le=2100)]
 
 # Any fixed numbers, other than the lock of the imports.
 GOALS_LOCK = 7_264_002
@@ -309,10 +311,13 @@ def get_month(month: schemas.Month, db: Db, today: Today) -> schemas.MonthOut:
     return month_out(db, month, today)
 
 
+@private.get("/years/{year}/overview")
+def get_year_overview(year: Year, db: Db, today: Today) -> schemas.YearOverviewOut:
+    return year_out(db, year, today)
+
+
 @private.get("/years/{year}")
-def get_year(
-    year: Annotated[int, PathParam(ge=2000, le=2100)], db: Db
-) -> list[schemas.YearMonthOut]:
+def get_year(year: Year, db: Db) -> list[schemas.YearMonthOut]:
     entries = repository.load_entries(db)
     settled = repository.load_settled(db)
     reimbursed = repository.load_settled(db, Reimbursement)

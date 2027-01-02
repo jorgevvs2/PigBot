@@ -30,6 +30,7 @@ from app.domain.insights import Mood, RemarkKind
 from app.domain.invoices import InvoiceStatus
 from app.domain.months import first_day, format_month, parse_month
 from app.domain.schedule import REPEATING_KINDS, takes_day
+from app.domain.year import GroupKey, MonthState
 
 Month = Annotated[
     date,
@@ -406,6 +407,75 @@ class MonthOut(BaseModel):
     receivables: list[ReceivableOut]
     bills: list[BillOut]
     remarks: list[RemarkOut]
+
+
+class YearMonthMoneyOut(MoneyOut):
+    state: MonthState
+    free: Decimal | None  # As in the next months. Only for a forecast.
+
+
+class YearAmounts(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    until_today: Decimal
+    monthly: Decimal  # The amount of the entry when nothing has come yet.
+    until_december: Decimal
+
+
+class YearLineOut(YearAmounts):
+    name: str
+    icon: str  # A file of the icons of the design, without the extension.
+    separate: bool  # The voucher: on screen, but out of the sums.
+
+
+class GroupOut(YearAmounts):
+    """Its amounts are the sum of the lines that are not separate."""
+
+    key: GroupKey
+    lines: list[YearLineOut]
+
+
+class YearCategoryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    category: str
+    total: Decimal
+    percent: int  # Together they add up to 100.
+    monthly: Decimal
+
+
+class UpcomingMonthOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    month: Month
+    free: Decimal  # Expected salaries less what is committed. Negative when they are not enough.
+    committed: Decimal
+
+
+class YearOverviewOut(BaseModel):
+    """The totals stop today. A year without entries has zeros and empty lists."""
+
+    year: int
+    today: date
+    carried: Decimal
+    received: Decimal
+    spent: Decimal
+    fixed: Decimal
+    installments: Decimal
+    single: Decimal
+    saved: Decimal
+    balance: Decimal
+    average: Decimal
+    installments_average: Decimal
+    # Of closed months with expenses. None when there is none.
+    most_expensive: MonthAmountOut | None
+    cheapest: MonthAmountOut | None
+    installment_share: int
+    receivable: Decimal
+    groups: list[GroupOut]
+    months: list[YearMonthMoneyOut]
+    categories: list[YearCategoryOut]
+    upcoming: list[UpcomingMonthOut]
 
 
 class VoucherCreditIn(BaseModel):

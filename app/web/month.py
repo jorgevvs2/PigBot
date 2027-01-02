@@ -24,6 +24,7 @@ from app.domain.money import (
     empty_month,
     is_salary,
     money_timeline,
+    pending_refunds,
     voucher_month,
 )
 from app.domain.months import add_months, due_date, first_day
@@ -34,7 +35,6 @@ from app.domain.schedule import (
     installment_number,
     occurrence_date,
     occurrence_offset,
-    occurrences_until,
 )
 from app.domain.summary import (
     ZERO,
@@ -113,7 +113,7 @@ def month_out(db: Session, month: date, today: date) -> schemas.MonthOut:
         invested=invested_balance(entries, confirmed, initial_investment, month),
         initial_investment=initial_investment,
         today=today,
-        money=_money(money),
+        money=money_out(money),
         salaries=_salaries(counted, month, today),
         movements=sorted(
             (movement(entry, scheduled) for entry, scheduled in counted),
@@ -213,7 +213,7 @@ def _old_totals(summary: MonthSummary, limits: Mapping[str, Decimal]) -> dict[st
     }
 
 
-def _money(money: MoneyMonth) -> schemas.MoneyOut:
+def money_out(money: MoneyMonth) -> schemas.MoneyOut:
     values = {
         name: getattr(money, name) for name in schemas.MoneyOut.model_fields if name != "mood"
     }
@@ -295,12 +295,7 @@ def _receivables(
 ) -> list[schemas.ReceivableOut]:
     """What is still to come, of purchases counted up to the month, and what came during it."""
     lent = {entry.id: entry for entry in entries if entry.person and entry.kind in EXPENSE_KINDS}
-    pending = [
-        (entry, scheduled)
-        for entry in lent.values()
-        for scheduled in occurrences_until(entry, add_months(month, counting_shift(entry)))
-        if (entry.id, scheduled) not in reimbursed
-    ]
+    pending = pending_refunds(lent.values(), reimbursed, month)
     received = []
     for (entry_id, scheduled), day in reimbursed.items():
         if entry := lent.get(entry_id):
