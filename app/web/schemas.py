@@ -197,70 +197,6 @@ class OccurrenceOut(BaseModel):
     created_at: datetime
 
 
-class SummaryOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    month: Month
-    income: Decimal
-    income_received: Decimal
-    expenses: Decimal
-    fixed: Decimal
-    installments: Decimal
-    single: Decimal
-    expenses_paid: Decimal
-    contributions: Decimal
-    contributions_done: Decimal
-    to_pay: Decimal
-    to_receive: Decimal
-    forecast_balance: Decimal
-    actual_balance: Decimal
-    savings_rate: Decimal | None
-    third_party: Decimal
-    third_party_received: Decimal
-    third_party_pending: Decimal
-    third_party_fronted: Decimal
-    investments: Decimal
-    redemptions: Decimal
-
-
-class YearMonthOut(SummaryOut):
-    invested: Decimal
-
-
-class CategoryTotal(BaseModel):
-    category: str
-    spent: Decimal
-    limit: Decimal | None
-
-
-class PaymentTotal(BaseModel):
-    payment_method: str
-    count: int
-    spent: Decimal
-    third_party: Decimal
-    total: Decimal
-
-
-class PersonTotal(BaseModel):
-    person: str
-    count: int
-    total: Decimal
-    pending: Decimal
-
-
-class VoucherOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    opening: Decimal
-    credit: Decimal
-    credit_received: bool
-    credit_day: int
-    spent: Decimal
-    paid: Decimal
-    available: Decimal
-    forecast: Decimal
-
-
 class MoneyOut(BaseModel):
     """The money we have. An empty month has zeros, and never an error."""
 
@@ -389,16 +325,6 @@ class RemarkOut(BaseModel):
 
 
 class MonthOut(BaseModel):
-    summary: SummaryOut
-    occurrences: list[OccurrenceOut]
-    categories: list[CategoryTotal]
-    payments: list[PaymentTotal]
-    people: list[PersonTotal]
-    voucher: VoucherOut | None
-    saved: Decimal
-    invested: Decimal
-    initial_investment: Decimal
-    # What the new pages show.
     today: date
     money: MoneyOut
     salaries: list[SalaryOut]
@@ -560,10 +486,6 @@ class GoalIn(BaseModel):
     target: Amount | None
     initial: AmountOrZero = Decimal(0)
     monthly: Amount | None = None
-
-
-class InvestmentConfigData(BaseModel):
-    initial_balance: AmountOrZero
 
 
 class GoalOut(BaseModel):

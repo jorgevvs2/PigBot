@@ -9,19 +9,6 @@ export function formatMoney(value: string): string {
   return currency.format(Number(value));
 }
 
-/** Turns "1.234,56" into "1234.56". Returns null when it is not a valid amount. */
-export function parseMoney(text: string): string | null {
-  const clean = text.replace(/^\s*R\$/, "").trim();
-  if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(clean) || /^\d+(,\d{1,2})?$/.test(clean)) {
-    return clean.replaceAll(".", "").replace(",", ".");
-  }
-  return /^\d+\.\d{1,2}$/.test(clean) ? clean : null;
-}
-
-export function toMoneyInput(value: string): string {
-  return value.replace(".", ",");
-}
-
 export function currentMonth(): string {
   if (DEMO) return DEMO_TODAY.slice(0, 7);
   const now = new Date();

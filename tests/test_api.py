@@ -19,6 +19,7 @@ from app.persistence.models import (
     CategoryLimit,
     Entry,
     Goal,
+    InvestmentConfig,
     InvoicePayment,
     Reimbursement,
     Settlement,
@@ -27,7 +28,15 @@ from tests.api_helpers import add, add_card, month, new_card, payload
 
 
 def test_every_private_route_requires_login(anonymous: TestClient) -> None:
-    paths = ["me", "options", "entries", "months/2027-01", "years/2027", "goals", "voucher"]
+    paths = [
+        "me",
+        "options",
+        "entries",
+        "months/2027-01",
+        "years/2027/overview",
+        "goals",
+        "voucher",
+    ]
     for path in paths:
         assert anonymous.get(f"/api/{path}").status_code == 401, path
     assert anonymous.post("/api/entries", json=payload()).status_code == 401
@@ -36,7 +45,6 @@ def test_every_private_route_requires_login(anonymous: TestClient) -> None:
     assert anonymous.put(f"{entry}/reimbursements/2027-01", json={}).status_code == 401
     assert anonymous.delete("/api/goals/Meta: Casa").status_code == 401
     assert anonymous.post("/api/goals", json={"name": "X", "target": None}).status_code == 401
-    assert anonymous.put("/api/investments", json={"initial_balance": "1"}).status_code == 401
     assert anonymous.put(entry, json=payload()).status_code == 401
     assert anonymous.put("/api/limits/Lazer", json={"amount": "1"}).status_code == 401
 
@@ -70,7 +78,7 @@ def test_month_tells_when_each_entry_was_registered(client: TestClient) -> None:
     for description, day in (("primeiro", 28), ("segundo", 3)):
         client.post("/api/entries", json=payload(description=description, day=day))
 
-    by_time = sorted(month(client)["occurrences"], key=lambda o: o["created_at"])
+    by_time = sorted(month(client)["movements"], key=lambda o: o["created_at"])
 
     assert [o["description"] for o in by_time] == ["primeiro", "segundo"]
 
@@ -79,11 +87,11 @@ def test_entry_keeps_the_day_it_happened(client: TestClient) -> None:
     data = payload(payment_method="Nubank", occurred_on="2026-12-20")
     assert client.post("/api/entries", json=data).status_code == 201
 
-    [item] = month(client)["occurrences"]
+    [item] = month(client, "2026-12")["movements"]
     assert (item["occurred_on"], item["due_date"]) == ("2026-12-20", "2027-01-10")
 
     client.put(f"/api/entries/{data['id']}", json=data | {"occurred_on": None})
-    assert month(client)["occurrences"][0]["occurred_on"] is None
+    assert month(client)["movements"][0]["occurred_on"] is None
 
 
 @pytest.mark.parametrize(
@@ -100,14 +108,14 @@ def test_creating_the_same_entry_twice_keeps_one(client: TestClient) -> None:
     assert client.post("/api/entries", json=data).status_code == 201
 
     assert len(client.get("/api/entries").json()) == 1
-    summary = month(client)["summary"]
-    assert summary["expenses"] == summary["expenses_paid"] == "0.10"
+    [item] = month(client)["movements"]
+    assert (item["amount"], item["settled"]) == ("0.10", True)
 
 
 def test_money_is_exact(client: TestClient) -> None:
     for amount in ("0.10", "0.20"):
         client.post("/api/entries", json=payload(amount=amount))
-    assert month(client)["summary"]["expenses"] == "0.30"
+    assert month(client)["money"]["spent"] == "0.30"
 
 
 def test_settling_is_idempotent_and_reversible(client: TestClient) -> None:
@@ -115,10 +123,10 @@ def test_settling_is_idempotent_and_reversible(client: TestClient) -> None:
     client.post("/api/entries", json=data)
     url = f"/api/entries/{data['id']}/settlements/2027-03"
 
-    for settled, expected in ((True, "0.10"), (True, "0.10"), (False, "0.00"), (False, "0.00")):
+    for settled in (True, True, False, False, True):
         assert client.put(url, json={"settled": settled}).status_code == 204
-        assert month(client, "2027-03")["summary"]["expenses_paid"] == expected
-    assert month(client, "2027-02")["summary"]["expenses_paid"] == "0.00"
+        assert month(client, "2027-03")["movements"][0]["settled"] is settled
+    assert month(client, "2027-02")["movements"][0]["settled"] is False
 
 
 def test_cannot_settle_a_month_outside_the_schedule(client: TestClient) -> None:
@@ -159,7 +167,7 @@ def test_deleting_an_entry(client: TestClient) -> None:
     client.post("/api/entries", json=data)
     assert client.delete(f"/api/entries/{data['id']}").status_code == 204
     assert client.delete(f"/api/entries/{data['id']}").status_code == 404
-    assert month(client)["occurrences"] == []
+    assert month(client)["movements"] == []
 
 
 @pytest.mark.parametrize(
@@ -193,7 +201,7 @@ def test_installments_show_their_number(client: TestClient) -> None:
     client.post(
         "/api/entries", json=payload(kind="installment", total_months=12, paid_before=5, day=31)
     )
-    [item] = month(client, "2027-02")["occurrences"]
+    [item] = month(client, "2027-02")["movements"]
     assert (item["installment"], item["total_months"]) == (7, 12)
     assert item["due_date"] == "2027-02-28"
 
@@ -201,18 +209,19 @@ def test_installments_show_their_number(client: TestClient) -> None:
 def test_limits(client: TestClient) -> None:
     client.post("/api/entries", json=payload())
     client.put("/api/limits/Mercado", json={"amount": "900"})
-    assert month(client)["categories"][0] == {
+    assert month(client)["spending"][0] == {
         "category": "Mercado",
         "spent": "0.10",
         "limit": "900.00",
+        "remaining": "899.90",
     }
     client.put("/api/limits/Mercado", json={"amount": None})
-    assert month(client)["categories"][0]["limit"] is None
+    assert month(client)["spending"][0]["limit"] is None
     assert client.put("/api/limits/Salário", json={"amount": "1"}).status_code == 422
 
 
 def test_voucher(client: TestClient) -> None:
-    assert month(client)["voucher"] is None
+    assert month(client)["vale"] is None
     config = {
         "start_month": "2027-01",
         "opening_balance": "10",
@@ -221,8 +230,8 @@ def test_voucher(client: TestClient) -> None:
     }
     client.put("/api/voucher", json=config)
     client.put("/api/voucher/2027-01", json={"amount": "90", "received": True})
-    assert month(client)["voucher"]["available"] == "100.00"
-    assert month(client, "2027-02")["voucher"]["forecast"] == "200.00"
+    assert month(client, "2027-02")["vale"]["carried"] == "100.00"
+    assert month(client, "2027-02")["vale"]["credit"] == "100.00"
 
 
 def test_goals_count_only_confirmed_savings(client: TestClient) -> None:
@@ -264,7 +273,7 @@ def test_goals_can_be_created_renamed_and_deleted(client: TestClient) -> None:
     assert client.put(url, json=data | {"name": "Casa"}).status_code == 409
     assert client.put(url, json=data | {"name": "Moto"}).status_code == 204
     assert goal(client, "Moto")["saved"] == "100.00"
-    assert month(client)["occurrences"][0]["category"] == "Moto"
+    assert month(client)["movements"][0]["category"] == "Moto"
     assert client.get("/api/goals").json()["completed"] == 1
 
     assert client.delete(url).status_code == 204
@@ -279,7 +288,6 @@ def test_goals_up_to_a_month(client: TestClient) -> None:
     client.post("/api/entries", json=payload(**saving, settled=True))
     assert client.get("/api/goals?month=2026-12").json()["total"] == "0.00"
     assert client.get("/api/goals?month=2027-01").json()["total"] == "0.10"
-    assert month(client, "2026-12")["saved"] == "0.00"
 
 
 def save_money(client: TestClient, amount: str, **changes: Any) -> dict[str, Any]:
@@ -373,8 +381,9 @@ def test_accumulated_money_is_saved_without_leaving_the_month(
     assert money_timeline(entries, settled, january, january)[january].saved == 40
 
 
-def test_investments_appear_without_a_goal(client: TestClient) -> None:
-    client.put("/api/investments", json={"initial_balance": "20"})
+def test_investments_appear_without_a_goal(client: TestClient, db: Session) -> None:
+    db.merge(InvestmentConfig(id=1, initial_balance=20))
+    db.commit()
     for kind, amount, start in (("investment", "300", "2027-01"), ("redemption", "100", "2027-02")):
         save_money(client, amount, kind=kind, category="Investimentos", start_month=start)
 
@@ -427,20 +436,20 @@ def test_refund_is_confirmed_apart_from_the_payment(client: TestClient) -> None:
     data = payload(person="Edu", settled=True)
     client.post("/api/entries", json=data)
     url = f"/api/entries/{data['id']}/reimbursements/2027-01"
-    assert month(client)["summary"]["third_party_fronted"] == "0.10"
 
-    for received, pending in ((True, "0.00"), (True, "0.00"), (False, "0.10"), (True, "0.00")):
+    for received in (True, True, False, True):
         assert client.put(url, json={"settled": received}).status_code == 204
         result = month(client)
-        assert result["people"] == [
-            {"person": "Edu", "count": 1, "total": "0.10", "pending": pending}
-        ]
-        assert result["occurrences"][0]["settled"] is True
+        [refund] = result["receivables"]
+        assert (refund["person"], refund["amount"]) == ("Edu", "0.10")
+        assert refund["received"] is received
+        assert result["movements"][0]["settled"] is True
 
     # Without a person there is nothing to refund, even if the person comes back.
     for person in (None, "Edu"):
         client.put(f"/api/entries/{data['id']}", json=data | {"person": person})
-    assert month(client)["summary"]["third_party_received"] == "0.00"
+    [refund] = month(client)["receivables"]
+    assert refund["received"] is False
 
 
 def test_only_other_peoples_purchases_are_refunded(client: TestClient) -> None:
@@ -448,19 +457,6 @@ def test_only_other_peoples_purchases_are_refunded(client: TestClient) -> None:
     client.post("/api/entries", json=data)
     url = f"/api/entries/{data['id']}/reimbursements"
     assert client.put(f"{url}/2027-01", json={"settled": True}).status_code == 422
-
-
-def test_investments(client: TestClient) -> None:
-    data = {"category": "Investimentos", "payment_method": None, "settled": True}
-    client.put("/api/investments", json={"initial_balance": "10"})
-    client.post("/api/entries", json=payload(kind="investment", amount="5", **data))
-    client.post("/api/entries", json=payload(kind="yield", amount="1", **data))
-
-    result = month(client)
-    assert (result["invested"], result["initial_investment"]) == ("16.00", "10.00")
-    assert result["summary"]["actual_balance"] == "-5.00"
-    year = client.get("/api/years/2027").json()
-    assert [m["invested"] for m in year] == ["16.00"] * 12
 
 
 def test_standard_voucher_credit_follows_the_configuration(client: TestClient) -> None:
@@ -474,14 +470,8 @@ def test_standard_voucher_credit_follows_the_configuration(client: TestClient) -
     client.put("/api/voucher/2027-01", json={"amount": "100", "received": True})
     client.put("/api/voucher/2027-02", json={"amount": "70", "received": True})
     client.put("/api/voucher", json=config | {"monthly_credit": "120"})
-    assert month(client)["voucher"]["available"] == "120.00"
-    assert month(client, "2027-02")["voucher"]["available"] == "190.00"
-
-
-def test_year_has_twelve_months(client: TestClient) -> None:
-    client.post("/api/entries", json=payload(kind="fixed", start_month="2027-06"))
-    year = client.get("/api/years/2027").json()
-    assert [m["expenses"] for m in year] == ["0.00"] * 5 + ["0.10"] * 7
+    assert month(client, "2027-02")["vale"]["carried"] == "120.00"
+    assert month(client, "2027-02")["vale"]["credit"] == "70.00"
 
 
 def test_adding_the_same_card_twice_keeps_one(client: TestClient) -> None:
@@ -517,7 +507,7 @@ def test_renaming_a_card_keeps_its_purchases(client: TestClient) -> None:
     client.post("/api/cards", json=new_card())
     data = payload(payment_method="Viagens", occurred_on="2027-01-05")
     client.post("/api/entries", json=data)
-    before = month(client)["occurrences"]
+    before = month(client)["movements"]
 
     change = {k: v for k, v in new_card("Férias", closing_day=1, due_day=2).items() if k != "id"}
     assert client.put("/api/cards/Viagens", json=change).status_code == 204
@@ -526,7 +516,7 @@ def test_renaming_a_card_keeps_its_purchases(client: TestClient) -> None:
     assert (card["payment_method"], card["name"]) == ("Viagens", "Férias")
     assert [e["id"] for e in client.get("/api/cards/Viagens/entries").json()] == [data["id"]]
     # The new dates are only for new purchases.
-    assert month(client)["occurrences"] == before
+    assert month(client)["movements"] == before
 
 
 def test_inactive_card_keeps_its_history_and_can_return(client: TestClient, db: Session) -> None:
@@ -612,10 +602,9 @@ def test_purchase_on_a_new_card_is_accepted(client: TestClient) -> None:
     assert client.post("/api/entries", json=data).json()["payment_method"] == "Viagens"
 
     result = month(client, "2027-02")
-    assert result["occurrences"][0]["payment_method"] == "Viagens"
+    assert result["movements"][0]["payment_method"] == "Viagens"
     # Without the day of the purchase, only its invoice is known.
-    assert result["occurrences"][0]["occurred_on"] is None
-    assert result["payments"][0]["payment_method"] == "Viagens"
+    assert result["movements"][0]["occurred_on"] is None
 
 
 def test_confirmations_keep_the_first_day(client: TestClient, db: Session) -> None:

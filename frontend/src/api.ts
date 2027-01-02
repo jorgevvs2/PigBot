@@ -16,24 +16,10 @@ export type Kind =
   | "redemption"
   | "yield";
 
-export const KIND_LABELS: Record<Kind, string> = {
-  single: "Gasto único",
-  installment: "Parcelado",
-  fixed: "Fixo",
-  income: "Receita",
-  fixed_income: "Receita fixa",
-  contribution: "Aporte",
-  opening_balance: "Saldo inicial",
-  investment: "Aplicação",
-  redemption: "Resgate",
-  yield: "Rendimento",
-};
-
 const among = (kinds: Kind[]) => (kind: Kind) => kinds.includes(kind);
 export const isExpense = among(["single", "installment", "fixed"]);
 export const isIncome = among(["income", "fixed_income"]);
 export const isSaving = among(["contribution", "opening_balance"]);
-export const isInvestment = among(["investment", "redemption", "yield"]);
 
 export interface User {
   username: string;
@@ -81,60 +67,6 @@ export interface Occurrence {
   created_at: string;
 }
 
-/**
- * The last ones to happen come first. At the end, those still to happen and the card purchases of
- * which only the invoice is known.
- */
-export function latestFirst(occurrences: Occurrence[], today: string): Occurrence[] {
-  const happened = (o: Occurrence) => o.occurred_on !== null && o.occurred_on <= today;
-  const date = (o: Occurrence) => o.occurred_on ?? o.due_date;
-  return [...occurrences].sort(
-    (a, b) =>
-      Number(happened(b)) - Number(happened(a)) ||
-      date(b).localeCompare(date(a)) ||
-      Date.parse(b.created_at) - Date.parse(a.created_at),
-  );
-}
-
-export interface Summary {
-  month: string;
-  income: string;
-  income_received: string;
-  expenses: string;
-  fixed: string;
-  installments: string;
-  single: string;
-  expenses_paid: string;
-  contributions: string;
-  contributions_done: string;
-  to_pay: string;
-  to_receive: string;
-  forecast_balance: string;
-  actual_balance: string;
-  savings_rate: string | null;
-  third_party: string;
-  third_party_received: string;
-  third_party_pending: string;
-  third_party_fronted: string;
-  investments: string;
-  redemptions: string;
-}
-
-export interface YearMonth extends Summary {
-  invested: string;
-}
-
-export interface Voucher {
-  opening: string;
-  credit: string;
-  credit_received: boolean;
-  credit_day: number;
-  spent: string;
-  paid: string;
-  available: string;
-  forecast: string;
-}
-
 export interface VoucherConfig {
   start_month: string;
   opening_balance: string;
@@ -153,20 +85,6 @@ export interface Card {
   closing_day: number | null;
   due_day: number | null;
   inactive_since: string | null;
-}
-
-export interface PaymentTotal {
-  payment_method: string;
-  count: number;
-  spent: string;
-  third_party: string;
-  total: string;
-}
-
-export interface CategoryTotal {
-  category: string;
-  spent: string;
-  limit: string | null;
 }
 
 /** The money we have in the month. */
@@ -305,15 +223,6 @@ export interface MonthData {
   receivables: Receivable[];
   bills: Bill[];
   remarks: Remark[];
-  summary: Summary;
-  occurrences: Occurrence[];
-  categories: CategoryTotal[];
-  payments: PaymentTotal[];
-  people: { person: string; count: number; total: string; pending: string }[];
-  voucher: Voucher | null;
-  saved: string;
-  invested: string;
-  initial_investment: string;
 }
 
 export interface Goal {

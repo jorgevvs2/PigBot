@@ -39,7 +39,6 @@ from app.domain.summary import (
     ZERO,
     invested_balance,
     saved_by_category,
-    summarize_month,
 )
 from app.persistence import repository
 from app.persistence.database import get_db
@@ -48,7 +47,6 @@ from app.persistence.models import (
     CategoryLimit,
     Entry,
     Goal,
-    InvestmentConfig,
     Reimbursement,
     User,
     VoucherConfig,
@@ -366,23 +364,6 @@ def get_year_overview(year: Year, db: Db, today: Today) -> schemas.YearOverviewO
     return year_out(db, year, today)
 
 
-@private.get("/years/{year}")
-def get_year(year: Year, db: Db) -> list[schemas.YearMonthOut]:
-    entries = repository.load_entries(db)
-    settled = repository.load_settled(db)
-    reimbursed = repository.load_settled(db, Reimbursement)
-    initial = repository.load_initial_investment(db)
-
-    def month_out(month: date) -> schemas.YearMonthOut:
-        summary = summarize_month(entries, settled, month, reimbursed)
-        return schemas.YearMonthOut(
-            **schemas.SummaryOut.model_validate(summary).model_dump(),
-            invested=invested_balance(entries, settled, initial, month),
-        )
-
-    return [month_out(date(year, m, 1)) for m in range(1, 13)]
-
-
 # Backup
 
 
@@ -512,13 +493,7 @@ def put_invoice(
     db.commit()
 
 
-# Investments, limits and goals
-
-
-@private.put("/investments", status_code=status.HTTP_204_NO_CONTENT)
-def put_investment_config(data: schemas.InvestmentConfigData, db: Db) -> None:
-    db.merge(InvestmentConfig(id=1, **data.model_dump()))
-    db.commit()
+# Limits and goals
 
 
 @private.put("/voucher/{month}", status_code=status.HTTP_204_NO_CONTENT)

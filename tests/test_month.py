@@ -131,7 +131,6 @@ def test_card_purchase_counts_when_it_is_made(client: TestClient) -> None:
         ("2026-11", "2026-10-10", "2026-11-02", 1)
     ]
     assert october["money"]["installments"] == "100.00"
-    assert october["occurrences"] == []
     [invoice] = october["invoices"]
     assert (invoice["total"], invoice["entries"]) == ("0.00", [])
 

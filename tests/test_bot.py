@@ -217,7 +217,7 @@ class FakeDrafts:
 
     def _update(self, **changes: Any) -> Preview:
         expense = self.preview.expense.model_copy(update=changes)
-        self.preview = Preview(DRAFT, expense, self.preview.counts_on)
+        self.preview = Preview(DRAFT, expense, self.preview.due_on)
         return self._do("set")
 
     def set_category(self, id: UUID, user_id: int, category: Any) -> Preview:
@@ -230,8 +230,8 @@ class FakeDrafts:
 DRAFT = draft_id(1, ALLOWED_ID, 1)
 
 
-def preview(counts_on: date | None = date(2027, 1, 10), **changes: Any) -> Preview:
-    return Preview(DRAFT, expense(**changes), counts_on)
+def preview(due_on: date | None = date(2027, 1, 10), **changes: Any) -> Preview:
+    return Preview(DRAFT, expense(**changes), due_on)
 
 
 async def interpreted(result: ParsedExpense | Exception, **options: Any) -> list[str]:
@@ -290,7 +290,7 @@ async def test_shows_what_was_understood() -> None:
         "Categoria: Outras\n"
         "Pagamento: Nubank\n"
         "Compra: 29/12/2026\n"
-        "1ª parcela: 10/01/2027"
+        "1ª fatura: vence em 10/01/2027"
     )
     assert list(buttons(message)) == ["Confirmar", "Editar", "Cancelar"]
 
@@ -298,7 +298,7 @@ async def test_shows_what_was_understood() -> None:
 async def test_single_card_purchase_shows_the_due_date() -> None:
     message = await ask(FakeDrafts(preview(total_months=None)))
 
-    assert message.text.endswith("Compra: 29/12/2026\nVencimento: 10/01/2027")
+    assert message.text.endswith("Compra: 29/12/2026\nFatura: vence em 10/01/2027")
 
 
 async def test_purchase_counted_on_the_same_day_shows_one_date() -> None:
@@ -896,8 +896,8 @@ async def test_batch_shows_installments_and_people(store: DraftStore, db: Sessio
 
     assert "(total R$ 350,00)" in message.text
     assert "1. Tênis · 3x de R$ 100,00\n" in message.text
-    assert "29/12/2026 · 1ª parcela 10/01/2027\n" in message.text
-    assert message.text.endswith("29/12/2026 · vence 10/01/2027 · de quem é: mãe")
+    assert "29/12/2026 · 1ª fatura vence em 10/01/2027\n" in message.text
+    assert message.text.endswith("29/12/2026 · fatura vence em 10/01/2027 · de quem é: mãe")
 
 
 async def test_batch_warns_once_about_a_card_without_dates(store: DraftStore, db: Session) -> None:

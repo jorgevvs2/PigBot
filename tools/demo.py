@@ -98,13 +98,14 @@ def _confirm(client: TestClient, send: Callable[..., None]) -> None:
         if answer["vale"]:
             credit = {"amount": VOUCHER["monthly_credit"], "received": True}
             send("PUT", f"voucher/{month}", credit)
-        for o in answer["occurrences"]:
-            path, key = f"entries/{o['entry_id']}", (o["description"], month)
+        for o in answer["movements"]:
+            path, due_in = f"entries/{o['entry_id']}", o["settle_month"]
+            key = (o["description"], due_in)
             due = date.fromisoformat(o["due_date"])
             if due <= TODAY and key not in LATE:
-                send("PUT", f"{path}/settlements/{month}", done, on=due)
+                send("PUT", f"{path}/settlements/{due_in}", done, on=due)
             if key in REFUNDS:
-                send("PUT", f"{path}/reimbursements/{month}", done, on=REFUNDS[key])
+                send("PUT", f"{path}/reimbursements/{due_in}", done, on=REFUNDS[key])
         for invoice in answer["invoices"]:
             due = date.fromisoformat(invoice["due_on"])
             if invoice["entries"] and due <= TODAY:
@@ -135,7 +136,6 @@ def record(client: TestClient) -> dict[str, Any]:
         return _with_known_creation(response.json())
 
     paths = ["me", "options", "entries", "cards", "voucher", "goals", "backup"]
-    paths += [f"years/{year}" for year in YEARS]
     paths += [f"years/{year}/overview" for year in YEARS]
     paths += [f"months/{month}" for month in MONTHS]
     paths += [f"goals?month={month}" for month in MONTHS]

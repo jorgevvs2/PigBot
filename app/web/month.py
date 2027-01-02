@@ -34,17 +34,8 @@ from app.domain.schedule import (
     counting_shift,
     installment_number,
     occurrence_date,
-    occurrence_offset,
 )
-from app.domain.summary import (
-    ZERO,
-    MonthSummary,
-    Settled,
-    invested_balance,
-    saved_by_category,
-    summarize_month,
-    voucher_balance,
-)
+from app.domain.summary import ZERO, Settled
 from app.persistence import repository
 from app.persistence.models import (
     Card,
@@ -72,7 +63,6 @@ def month_out(db: Session, month: date, today: date) -> schemas.MonthOut:
     cards = repository.load_cards(db)
     limits = {row.category: row.amount for row in db.scalars(select(CategoryLimit))}
     voucher = repository.load_voucher(db)
-    initial_investment = repository.load_initial_investment(db)
     confirmed, refunded = set(settled), set(reimbursed)
 
     next_months = [add_months(month, number) for number in range(1, NEXT_MONTHS + 1)]
@@ -93,25 +83,7 @@ def month_out(db: Session, month: date, today: date) -> schemas.MonthOut:
             charged_on=charge_date(entry, counted_in),
         )
 
-    summary = summarize_month(entries, confirmed, month, refunded)
     return schemas.MonthOut(
-        summary=schemas.SummaryOut.model_validate(summary),
-        occurrences=sorted(
-            (
-                schemas.OccurrenceOut(**_occurrence(entry, month, goals, confirmed, refunded))
-                for entry in entries
-                if occurrence_offset(entry, month) is not None
-            ),
-            key=lambda o: o.due_date,
-        ),
-        **_old_totals(summary, limits),
-        voucher=voucher and voucher_balance(*voucher, entries, confirmed, month),
-        saved=sum(
-            (goal.initial for goal in goals.values()),
-            sum(saved_by_category(entries, confirmed, month).values(), ZERO),
-        ),
-        invested=invested_balance(entries, confirmed, initial_investment, month),
-        initial_investment=initial_investment,
         today=today,
         money=money_out(money),
         salaries=_salaries(counted, month, today),
@@ -180,36 +152,6 @@ def _occurrence(
         "settled": (entry.id, month) in settled,
         "reimbursed": (entry.id, month) in reimbursed,
         "created_at": entry.created_at,
-    }
-
-
-def _old_totals(summary: MonthSummary, limits: Mapping[str, Decimal]) -> dict[str, list]:
-    """Only for the site from before the redesign."""
-    categories = [
-        schemas.CategoryTotal(
-            category=c, spent=summary.by_category.get(c, ZERO), limit=limits.get(c)
-        )
-        for c in EXPENSE_CATEGORIES
-    ]
-    payments = [
-        schemas.PaymentTotal(
-            payment_method=method,
-            count=use.count,
-            spent=use.spent,
-            third_party=use.third_party,
-            total=use.total,
-        )
-        for method, use in summary.by_payment.items()
-    ]
-    return {
-        "categories": sorted(categories, key=lambda c: c.spent, reverse=True),
-        "payments": sorted(payments, key=lambda p: p.total, reverse=True),
-        "people": [
-            schemas.PersonTotal(
-                person=person, count=debt.count, total=debt.total, pending=debt.pending
-            )
-            for person, debt in sorted(summary.by_person.items())
-        ],
     }
 
 

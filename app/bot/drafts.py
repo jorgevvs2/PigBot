@@ -53,8 +53,9 @@ class AlreadyRegistered(Exception):
 class Preview:
     id: UUID
     expense: ParsedExpense
-    # When the expense, or its first installment, counts. None without the card's dates.
-    counts_on: date | None
+    # On a card, when its first invoice is due: the purchase already counts in its own month.
+    # None without the card's dates.
+    due_on: date | None
     batch_id: UUID | None = None
 
 

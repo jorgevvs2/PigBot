@@ -279,8 +279,8 @@ def test_goal_missing_from_the_file(client: TestClient) -> None:
 
 def test_amounts_are_exact(client: TestClient) -> None:
     send(client, backup(record(id="a", amount=0.1), record(id="b", amount=0.2)))
-    summary = client.get("/api/months/2027-01").json()["summary"]
-    assert summary["expenses"] == "0.30"
+    money = client.get("/api/months/2027-01").json()["money"]
+    assert money["spent"] == "0.30"
 
 
 @pytest.mark.parametrize(

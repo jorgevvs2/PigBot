@@ -130,7 +130,7 @@ def test_invoices_have_the_purchases_of_the_design(recorded: dict[str, Any]) -> 
         "Mercado Pago": {
             ("Internet", "110.00", None, "2026-10-03"),
             ("Academia", "90.00", None, "2026-10-05"),
-            # Screen 07 says day 10, where screen 02 has only a small dot.
+            # Screen 07 says October 10, but then Lazer would go over its R$ 310.
             ("Jantar fora", "180.00", None, "2026-09-26"),
         },
         "Nubank": {
@@ -281,7 +281,7 @@ def test_no_month_ends_in_the_red(recorded: dict[str, Any]) -> None:
 def test_only_the_past_is_confirmed(recorded: dict[str, Any]) -> None:
     unpaid = []
     for number in range(1, 13):
-        for o in recorded[f"months/2026-{number:02}"]["occurrences"]:
+        for o in recorded[f"months/2026-{number:02}"]["movements"]:
             past = o["due_date"] <= TODAY.isoformat()
             assert past or not o["settled"], o
             if past and not o["settled"]:
@@ -297,7 +297,7 @@ def test_every_path_the_site_reads_is_recorded(recorded: dict[str, Any]) -> None
     for card in recorded["cards"]:
         assert f"cards/{card['payment_method']}/entries" in recorded
     for year in (2025, 2026, 2027):
-        assert {f"years/{year}", f"years/{year}/overview"} <= recorded.keys()
+        assert f"years/{year}/overview" in recorded
         for number in range(1, 13):
             month = f"{year}-{number:02}"
             assert {f"months/{month}", f"goals?month={month}"} <= recorded.keys()

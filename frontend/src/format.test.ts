@@ -6,24 +6,8 @@ import {
   formatReais,
   monthAndYear,
   monthsBetween,
-  parseMoney,
   sumMoney,
 } from "./format";
-
-test.each([
-  ["1.234,56", "1234.56"],
-  ["1234,5", "1234.5"],
-  ["R$ 64,37", "64.37"],
-  ["1.500", "1500"],
-  ["318.46", "318.46"],
-  ["10", "10"],
-])("reads %s as %s", (text, expected) => {
-  expect(parseMoney(text)).toBe(expected);
-});
-
-test.each(["", "abc", "-5", "1,234", "1.23.4", "1,2,3"])("rejects %s", (text) => {
-  expect(parseMoney(text)).toBeNull();
-});
 
 test("month arithmetic crosses years", () => {
   expect(addMonths("2026-12", 1)).toBe("2027-01");
