@@ -43,7 +43,7 @@ interface TextProps {
   error?: string;
   placeholder?: string;
   maxLength?: number;
-  type?: "text" | "date" | "number";
+  type?: "text" | "date" | "month" | "number";
   min?: string | number;
   max?: string | number;
 }

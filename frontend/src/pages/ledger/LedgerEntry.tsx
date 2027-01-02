@@ -6,7 +6,7 @@ import { useOpenPanel } from "../../panels/PanelHost";
 import { CategoryIcon } from "../../ui/CategoryIcon";
 import { EntryRow } from "../../ui/EntryRow";
 import { iconOfBill } from "../../ui/categories";
-import { pathOfCard } from "../home/HomePage";
+import { pathOfCard } from "../../routes";
 import { onCard, VOUCHER } from "./filters";
 import { detailOf, isCredit, reasonOf, stateOf } from "./texts";
 

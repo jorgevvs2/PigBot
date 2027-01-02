@@ -61,6 +61,9 @@ export function pathOf(month: string, page: Page, query?: URLSearchParams): stri
   return params.size ? `${path}?${params}` : path;
 }
 
+export const pathOfCard = (month: string, card: string) =>
+  pathOf(month, "cartoes").replace("/cartoes", `/cartoes/${encodeURIComponent(card)}`);
+
 export function pageOf(pathname: string): Page | null {
   const [first, second, third] = pathname.split("/").filter(Boolean);
   if (first === "mes") return third === "movimentacoes" ? third : second && !third ? "" : null;

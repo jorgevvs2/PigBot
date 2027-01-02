@@ -8,7 +8,7 @@ import { currentMonth } from "../../format";
 import { Scene } from "../../motion/Scene";
 import { CardPurchasesPanel, type Origin } from "../../panels/CardPurchasesPanel";
 import type { PigbotHandle } from "../../pigbot/PigbotWindow";
-import { pathOf } from "../../routes";
+import { pathOfCard } from "../../routes";
 import { Hero } from "./Hero";
 import { KindBars } from "./KindBars";
 import { QuickEntry } from "./QuickEntry";
@@ -22,9 +22,6 @@ interface Props {
   now: MonthData;
   cards: Card[];
 }
-
-export const pathOfCard = (month: string, card: string) =>
-  pathOf(month, "cartoes").replace("/cartoes", `/cartoes/${encodeURIComponent(card)}`);
 
 export function HomePage({ month, data, now, cards }: Props) {
   const pig = useRef<PigbotHandle>(null);

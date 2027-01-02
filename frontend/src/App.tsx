@@ -1,7 +1,7 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useLayoutEffect, useRef } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigationType, useParams } from "react-router";
-import { request, useGet, type Card, type MonthData, type User } from "./api";
+import { request, useGet, type ApiError, type Card, type MonthData, type User } from "./api";
 import { useBackupActions } from "./components/BackupActions";
 import { CheckBurst } from "./components/CheckBurst";
 import { LoadError } from "./components/LoadError";
@@ -12,6 +12,7 @@ import { DEMO, REPOSITORY } from "./demo";
 import { currentMonth } from "./format";
 import { useArrivals } from "./motion";
 import { FinancePage } from "./pages/FinancePage";
+import { CardsPage } from "./pages/cards/CardsPage";
 import { HomePage } from "./pages/home/HomePage";
 import { LedgerPage } from "./pages/ledger/LedgerPage";
 import { LoginPage } from "./pages/LoginPage";
@@ -100,7 +101,7 @@ function Site() {
           <Route path="/mes/:month" element={<MonthPage page="" />} />
           <Route path="/mes/:month/movimentacoes" element={<MonthPage page="movimentacoes" />} />
           <Route path="/mes/:month/:section" element={<OldAddress />} />
-          <Route path="/cartoes/:card?" element={<FinancePage page="cartoes" month={month} />} />
+          <Route path="/cartoes/:card?" element={<Cards month={month} />} />
           <Route path="/metas" element={<FinancePage page="metas" month={month} />} />
           <Route path="/ano" element={<FinancePage page="ano" month={month} />} />
           <Route path="*" element={<Navigate to={pathOf(currentMonth(), "")} replace />} />
@@ -126,27 +127,53 @@ function MonthPage({ page }: { page: "" | "movimentacoes" }) {
   return page === "" ? <Home month={month} /> : <Ledger month={month} />;
 }
 
-function Home({ month }: { month: string }) {
+/** What every page of a month needs. While another month loads, the one before stays. */
+function useMonth(month: string) {
   const data = useGet<MonthData>(`months/${month}`);
-  const now = useGet<MonthData>(`months/${currentMonth()}`);
   const cards = useGet<Card[]>("cards");
-  const failed = [data, now, cards].find((query) => query.error);
-  if (failed || !data.data || !now.data || !cards.data) {
-    return <div className="legacy">{failed ? <LoadError query={failed} /> : <Loading />}</div>;
-  }
-  // While another month loads, the one before stays, with its own name.
-  const shown = data.data.money.month;
-  return <HomePage month={shown} data={data.data} now={now.data} cards={cards.data} />;
+  return { data, cards, queries: [data, cards] };
+}
+
+function Waiting({ queries }: { queries: UseQueryResult<unknown, ApiError>[] }) {
+  const failed = queries.find((query) => query.error);
+  return <div className="legacy">{failed ? <LoadError query={failed} /> : <Loading />}</div>;
+}
+
+const isReady = (queries: UseQueryResult<unknown, ApiError>[]) =>
+  queries.every((query) => query.data && !query.error);
+
+function Home({ month }: { month: string }) {
+  const { data, cards, queries } = useMonth(month);
+  const now = useGet<MonthData>(`months/${currentMonth()}`);
+  if (!isReady([...queries, now])) return <Waiting queries={[...queries, now]} />;
+  return (
+    <HomePage
+      month={data.data!.money.month}
+      data={data.data!}
+      now={now.data!}
+      cards={cards.data!}
+    />
+  );
 }
 
 function Ledger({ month }: { month: string }) {
-  const data = useGet<MonthData>(`months/${month}`);
-  const cards = useGet<Card[]>("cards");
-  const failed = [data, cards].find((query) => query.error);
-  if (failed || !data.data || !cards.data) {
-    return <div className="legacy">{failed ? <LoadError query={failed} /> : <Loading />}</div>;
-  }
-  return <LedgerPage month={data.data.money.month} data={data.data} cards={cards.data} />;
+  const { data, cards, queries } = useMonth(month);
+  if (!isReady(queries)) return <Waiting queries={queries} />;
+  return <LedgerPage month={data.data!.money.month} data={data.data!} cards={cards.data!} />;
+}
+
+function Cards({ month }: { month: string }) {
+  const { card } = useParams();
+  const { data, cards, queries } = useMonth(month);
+  if (!isReady(queries)) return <Waiting queries={queries} />;
+  return (
+    <CardsPage
+      month={data.data!.money.month}
+      data={data.data!}
+      cards={cards.data!}
+      open={card}
+    />
+  );
 }
 
 function OldAddress() {

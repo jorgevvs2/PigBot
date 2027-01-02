@@ -67,14 +67,13 @@ export function viewOfCard(card: Card, month: string, data: MonthData): CardView
 }
 
 function viewOfVoucher(vale: VoucherMonth): CardView {
-  const verb = vale.credit_received ? "caiu" : "cai";
   return {
     id: VOUCHER,
     name: "Alelo",
     color: "green",
     voucher: true,
     status: "voucher",
-    text: `Crédito ${verb} no dia ${vale.credit_day}`,
+    text: `Crédito cai no dia ${vale.credit_day}`,
     detail: "Só para alimentação",
     short: "Saldo do vale",
     progress: null,

@@ -7,10 +7,8 @@ import { Loading } from "../components/Loading";
 import { addMonths, currentMonth, nameOfMonth } from "../format";
 import { useMotionToggle } from "../motion";
 import { isShownMonth, pathOf, type Page } from "../routes";
-import { CardsTab } from "./finance/CardsTab";
 import { GoalsTab } from "./finance/GoalsTab";
 import { InvestmentsTab } from "./finance/InvestmentsTab";
-import { RefundsTab } from "./finance/RefundsTab";
 import { YearTab } from "./finance/YearTab";
 
 export interface TabProps {
@@ -22,7 +20,7 @@ export interface TabProps {
 const TABS = {
   "": [],
   movimentacoes: [],
-  cartoes: [CardsTab, RefundsTab],
+  cartoes: [],
   metas: [GoalsTab, InvestmentsTab],
   ano: [YearTab],
 };
