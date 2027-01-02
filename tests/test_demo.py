@@ -90,6 +90,7 @@ def test_the_last_days_match_the_list_of_the_design(recorded: dict[str, Any]) ->
         key=lambda m: (m["charged_on"], m["created_at"]),
         reverse=True,
     )
+    # The screen leaves the voucher to its own tab, as it is not part of the money we have.
     shown = [
         (int(m["charged_on"][-2:]), m["description"], m["payment_method"], m["amount"])
         for m in movements
@@ -110,29 +111,35 @@ def test_the_last_days_match_the_list_of_the_design(recorded: dict[str, Any]) ->
 def test_invoices_have_the_purchases_of_the_design(recorded: dict[str, Any]) -> None:
     invoices = {i["card"]: i for i in recorded[OCTOBER]["invoices"]}
     purchases = {
-        card: {(e["description"], e["amount"], e["installment"]) for e in invoice["entries"]}
+        card: {
+            (e["description"], e["amount"], e["installment"], e["charged_on"])
+            for e in invoice["entries"]
+        }
         for card, invoice in invoices.items()
     }
 
     assert purchases == {
         "Itaú": {
-            ("Supermercado", "215.00", None),
-            ("Ração", "130.00", 2),
-            ("Presente da Marina", "120.00", None),
-            ("Ferramentas do Pedro", "85.00", None),
-            ("Farmácia", "48.00", None),
-            ("Streaming", "42.00", None),
+            ("Supermercado", "215.00", None, "2026-10-15"),
+            ("Ração", "130.00", 2, "2026-10-17"),
+            ("Presente da Marina", "120.00", None, "2026-10-17"),
+            ("Ferramentas do Pedro", "85.00", None, "2026-10-09"),
+            ("Farmácia", "48.00", None, "2026-10-18"),
+            ("Streaming", "42.00", None, "2026-10-10"),
         },
         "Mercado Pago": {
-            ("Internet", "110.00", None),
-            ("Academia", "90.00", None),
-            ("Jantar fora", "180.00", None),
+            ("Internet", "110.00", None, "2026-10-03"),
+            ("Academia", "90.00", None, "2026-10-05"),
+            # Screen 07 says day 10, where screen 02 has only a small dot.
+            ("Jantar fora", "180.00", None, "2026-09-26"),
         },
         "Nubank": {
-            ("Gasolina", "150.00", None),
-            ("Mercado da semana", "120.00", None),
-            ("Revisão do carro", "160.00", 1),
-            ("Banho e tosa", "90.00", None),
+            # Screen 08 says days 2, 2 and 6. Screens 02 and 03, which come first, have Gasolina on
+            # day 15, a small dot on day 2 and none on day 6.
+            ("Gasolina", "150.00", None, "2026-09-15"),
+            ("Mercado da semana", "120.00", None, "2026-09-22"),
+            ("Banho e tosa", "90.00", None, "2026-09-24"),
+            ("Revisão do carro", "160.00", 1, "2026-10-01"),
         },
     }
     assert (invoices["Itaú"]["ours"], invoices["Itaú"]["others"]) == ("435.00", "205.00")
