@@ -553,7 +553,7 @@
   font-size: 15px;
 }
 
-.cards-deck .deck .line-forecast {
+.cards-deck .deck .deck-amount {
   opacity: 0;
   left: auto !important;
   right: 22px;
@@ -563,7 +563,7 @@
 }
 
 .cards-deck .deck .behind .deck-state,
-.cards-deck .deck .behind .line-forecast {
+.cards-deck .deck .behind .deck-amount {
   opacity: 1;
 }
 
@@ -1159,7 +1159,7 @@
     top: calc(16 * var(--u));
   }
 
-  .cards-deck .deck .line-forecast {
+  .cards-deck .deck .deck-amount {
     font-size: calc(20 * var(--u)) !important;
     top: calc(16 * var(--u));
     opacity: 0 !important;
@@ -1323,7 +1323,7 @@
     font-size: 15px;
   }
 
-  .deck .line-forecast {
+  .deck .deck-amount {
     opacity: 0;
     left: auto !important;
     right: 22px;
@@ -1333,7 +1333,7 @@
   }
 
   .deck .behind .deck-state,
-  .deck .behind .line-forecast {
+  .deck .behind .deck-amount {
     opacity: 1;
   }
 
@@ -1520,4 +1520,51 @@
     translate: 0 -46px;
     scale: 0.94;
   }
+}
+
+.card-orange {
+  --cf: var(--banco-itau);
+  --ce: var(--banco-itau-borda);
+  --ct: var(--banco-itau-texto);
+  --luz: var(--banco-itau);
+}
+
+.card-yellow {
+  --cf: var(--banco-mercado-pago);
+  --ce: var(--banco-mercado-pago-borda);
+  --ct: var(--banco-mercado-pago-texto);
+  --luz: var(--banco-mercado-pago);
+}
+
+.card-purple {
+  --cf: var(--banco-nubank);
+  --ce: var(--banco-nubank-borda);
+  --ct: var(--banco-nubank-texto);
+  --luz: var(--banco-nubank);
+}
+
+.card-green {
+  --cf: var(--banco-alelo);
+  --ce: var(--banco-alelo-borda);
+  --ct: var(--banco-alelo-texto);
+  --luz: var(--banco-alelo);
+}
+
+.card-blue {
+  --cf: var(--banco-azul);
+  --ce: var(--banco-azul-borda);
+  --ct: var(--banco-azul-texto);
+  --luz: var(--banco-azul);
+}
+
+.card-front b {
+  right: 6.5cqw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The amount is on the right of the name. */
+.deck .behind .card-front b {
+  right: 130px;
 }

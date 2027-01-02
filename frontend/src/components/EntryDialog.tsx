@@ -86,6 +86,7 @@ function EntryForm({ month, entry, defaults, options, onDone }: FormProps) {
       paid_before: kind === "installment" ? Number(paidBefore || 0) : 0,
       person: hasPerson ? person : null,
       occurred_on: isExpense && !repeats ? occurredOn || null : null,
+      saved_from: entry?.saved_from ?? null,
     };
   }
 

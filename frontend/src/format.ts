@@ -81,3 +81,7 @@ export function formatReais(value: string): string {
   const reais = Number(whole.replace("-", "")).toLocaleString("pt-BR");
   return `${whole.startsWith("-") ? "− " : ""}R$\u00a0${reais}`;
 }
+
+export function daysBetween(start: string, end: string): number {
+  return Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000);
+}

@@ -1,5 +1,5 @@
 import { Fragment, useState, type FormEvent } from "react";
-import { useChange, useGet, type CardDates } from "../api";
+import { useChange, useGet, type Card } from "../api";
 import { Dialog } from "./Dialog";
 import { newId } from "./EntryDialog";
 import { LoadError } from "./LoadError";
@@ -18,7 +18,7 @@ interface Props {
 
 export function CardsDialog({ onClose }: Props) {
   // The form copies this data once, so it must never start from an outdated copy.
-  const cards = useGet<CardDates[]>("cards", { cached: false });
+  const cards = useGet<Card[]>("cards", { cached: false });
   return (
     <Dialog title="Fechamento e vencimento" onClose={onClose}>
       {cards.error && <LoadError query={cards} />}
@@ -27,7 +27,7 @@ export function CardsDialog({ onClose }: Props) {
   );
 }
 
-function CardsForm({ cards, onClose }: Props & { cards: CardDates[] }) {
+function CardsForm({ cards, onClose }: Props & { cards: Card[] }) {
   const change = useChange();
   const [rows, setRows] = useState(() => {
     const missing = KNOWN.filter(({ name }) => !cards.some((c) => c.payment_method === name)).map(
