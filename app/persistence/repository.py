@@ -40,6 +40,12 @@ def load_settled(db: Session, table: Confirmation = Settlement) -> Settled:
     return {(row.entry_id, row.month) for row in db.execute(select(table.entry_id, table.month))}
 
 
+def load_confirmations(db: Session, table: Confirmation) -> dict[tuple[UUID, date], date | None]:
+    """The day of each confirmation, by entry and month. None when it is unknown."""
+    rows = db.execute(select(table.entry_id, table.month, table.settled_on).order_by(table.month))
+    return {(row.entry_id, row.month): row.settled_on for row in rows}
+
+
 def set_settled(
     db: Session,
     entry_id: UUID,

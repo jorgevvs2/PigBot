@@ -80,6 +80,8 @@ class Entry(Base):
     person: Mapped[str | None] = mapped_column(String(80))
     # When it happened. A card purchase only counts later, when its invoice is due.
     occurred_on: Mapped[date | None] = mapped_column(Date)
+    # Where the money of a contribution came from. payment_method tells where it is now.
+    saved_from: Mapped[str | None] = mapped_column(String(80))
     # Kept from imported backups, so that exporting gives the same id and note back.
     external_id: Mapped[str | None] = mapped_column(String(100))
     source: Mapped[str | None] = mapped_column(String(200))
@@ -212,3 +214,5 @@ class Goal(Base):
     target: Mapped[Decimal | None] = mapped_column(Money)
     # Saved before the goal existed on the site.
     initial: Mapped[Decimal] = mapped_column(Money, default=Decimal(0), server_default="0")
+    # Only for the forecast. Nothing is saved by itself.
+    monthly: Mapped[Decimal | None] = mapped_column(Money)

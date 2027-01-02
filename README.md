@@ -150,7 +150,7 @@ No topo da página, **Exportar** baixa todos os dados financeiros em um arquivo 
 - **Adicionar e atualizar**: atualiza os lançamentos com o mesmo id, cria os novos e mantém o resto.
 - **Substituir tudo**: deixa só o que está no arquivo e, antes, baixa um backup dos dados atuais.
 
-Um arquivo com qualquer registro inválido é recusado por inteiro. Usuários, senhas e as datas dos cartões não entram no arquivo.
+Um arquivo com qualquer registro inválido é recusado por inteiro. Os cartões, as faturas pagas e o dia de cada confirmação também entram no arquivo; usuários e senhas, não. Um arquivo antigo, sem cartões, deixa os cartões do site como estão, mesmo em **Substituir tudo**.
 
 ### Seções do site
 

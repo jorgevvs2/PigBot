@@ -21,6 +21,13 @@ from app.domain.enums import (
     categories_for,
     goal_category,
 )
+from app.domain.goals import (
+    months_left,
+    percent_saved,
+    remaining_amount,
+    savings_history,
+    total_by_account,
+)
 from app.domain.months import due_date
 from app.domain.schedule import (
     installment_number,
@@ -196,7 +203,10 @@ def update_entry(entry_id: UUID, data: schemas.EntryData, db: Db) -> schemas.Ent
     entry = find_entry(db, entry_id)
     check_goal(db, data)
     check_payment_method(db, data)
-    for name, value in data.model_dump().items():
+    values = data.model_dump()
+    if data.kind is EntryKind.CONTRIBUTION and "saved_from" not in data.model_fields_set:
+        del values["saved_from"]  # A form without the field does not erase it.
+    for name, value in values.items():
         setattr(entry, name, value)
     repository.drop_settlements_outside_schedule(db, entry)
     db.commit()
@@ -482,23 +492,51 @@ def put_limit(category: Category, data: schemas.LimitIn, db: Db) -> None:
 @private.get("/goals")
 def get_goals(db: Db, month: schemas.Month | None = None) -> schemas.GoalsOut:
     """Goals with what had been saved by the end of the month, or in total without one."""
-    saved = saved_by_category(repository.load_entries(db), repository.load_settled(db), month)
-    goals = [
-        schemas.GoalOut(
+    entries, settled = repository.load_entries(db), repository.load_settled(db)
+    saved_entries = saved_by_category(entries, settled, month)
+    stored = load_goals(db)
+
+    def goal_out(goal: Goal) -> schemas.GoalOut:
+        saved = goal.initial + saved_entries.pop(goal.category, ZERO)
+        remaining = remaining_amount(goal.target, saved)
+        return schemas.GoalOut(
             category=goal.category,
             name=goal.name,
             target=goal.target,
             initial=goal.initial,
-            saved=goal.initial + saved.pop(goal.category, ZERO),
+            saved=saved,
+            monthly=goal.monthly,
+            remaining=remaining,
+            percent=percent_saved(goal.target, saved),
+            months_left=months_left(remaining, goal.monthly),
         )
-        for goal in load_goals(db).values()
-    ]
-    without_goal = sum(saved.values(), ZERO)
+
+    goals = [goal_out(goal) for goal in stored.values()]
+    invested = invested_balance(entries, settled, repository.load_initial_investment(db), month)
+    without_goal = sum(saved_entries.values(), invested)
+    history = savings_history(entries, settled, month)
+    # Nobody records the account of these.
+    elsewhere = sum((goal.initial for goal in goals), invested)
     return schemas.GoalsOut(
         goals=goals,
         without_goal=without_goal,
         total=sum((goal.saved for goal in goals), without_goal),
         completed=sum(goal.target is not None and goal.saved >= goal.target for goal in goals),
+        accounts=[
+            schemas.AccountTotal(account=account, total=total)
+            for account, total in total_by_account(history, elsewhere)
+        ],
+        history=[
+            schemas.SavingOut(
+                entry_id=item.entry_id,
+                date=item.date,
+                goal=stored[item.category].name if item.category in stored else None,
+                saved_from=item.saved_from,
+                account=item.account,
+                amount=item.amount,
+            )
+            for item in history
+        ],
     )
 
 
@@ -524,7 +562,10 @@ def put_goal(category: str, data: schemas.GoalIn, db: Db) -> None:
     db.execute(select(func.pg_advisory_xact_lock(GOALS_LOCK)))
     goal = find_goal(db, category)
     check_goal_name(db, data.name, category)
-    for name, value in data.model_dump().items():
+    values = data.model_dump()
+    if "monthly" not in data.model_fields_set:
+        del values["monthly"]  # A form without the field does not erase it.
+    for name, value in values.items():
         setattr(goal, name, value)
     db.commit()
 

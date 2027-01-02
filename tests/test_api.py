@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.cli import set_user
 from app.domain.invoices import UNKNOWN_DAY
+from app.domain.money import money_timeline
 from app.main import app
 from app.persistence import repository
 from app.persistence.models import Card, Entry, InvoicePayment, Reimbursement, Settlement
@@ -247,6 +248,10 @@ def test_goals_count_only_confirmed_savings(client: TestClient) -> None:
         "target": "1000.00",
         "initial": "0.00",
         "saved": "50.00",
+        "monthly": None,
+        "remaining": "950.00",
+        "percent": 5,
+        "months_left": None,
     }
     assert goals["total"] == "50.00"
 
@@ -284,6 +289,147 @@ def test_goals_up_to_a_month(client: TestClient) -> None:
     assert client.get("/api/goals?month=2026-12").json()["total"] == "0.00"
     assert client.get("/api/goals?month=2027-01").json()["total"] == "0.10"
     assert month(client, "2026-12")["saved"] == "0.00"
+
+
+def save_money(client: TestClient, amount: str, **changes: Any) -> dict[str, Any]:
+    data = {"kind": "contribution", "category": "Meta: Casa", "amount": amount, "settled": True}
+    data = payload(**(data | {"payment_method": None} | changes))
+    response = client.post("/api/entries", json=data)
+    assert response.status_code == 201, response.text
+    return data
+
+
+def test_goal_forecast_rounds_up(client: TestClient) -> None:
+    url = "/api/goals/Meta: Casa"
+    data = {"name": "Casa", "initial": "200", "monthly": "200"}
+    for target, months in (("2000", 9), ("2001", 10), ("200", 0), (None, None)):
+        assert client.put(url, json=data | {"target": target}).status_code == 204
+        assert goal(client, "Casa")["months_left"] == months
+
+    client.put(url, json=data | {"target": "2000", "monthly": None})
+    found = goal(client, "Casa")
+    assert (found["monthly"], found["months_left"]) == (None, None)
+    assert (found["remaining"], found["percent"]) == ("1800.00", 10)
+
+
+@pytest.mark.parametrize("monthly", ["0", "-1", "1.234"])
+def test_invalid_monthly_amount_is_refused(client: TestClient, monthly: str) -> None:
+    data = {"name": "Carro", "target": "100", "monthly": monthly}
+    assert client.post("/api/goals", json=data).status_code == 422
+
+
+def test_goal_without_the_monthly_field_keeps_it(client: TestClient) -> None:
+    """The dialog of the current site does not know the field."""
+    data = {"name": "Carro", "target": "100"}
+    assert client.post("/api/goals", json=data | {"monthly": "30"}).status_code == 201
+    client.put("/api/goals/Meta: Carro", json=data | {"target": "90"})
+
+    found = goal(client, "Carro")
+    assert (found["target"], found["monthly"], found["months_left"]) == ("90.00", "30.00", 3)
+
+
+def test_saved_money_tells_where_it_came_from_and_where_it_is(client: TestClient) -> None:
+    client.put("/api/goals/Meta: Casa", json={"name": "Apê", "target": None, "initial": "7"})
+    salary = save_money(client, "200", saved_from="Conta do Itaú", payment_method="Nubank", day=10)
+    cash = save_money(client, "50", category="Guardado sem meta", payment_method="Dinheiro", day=12)
+    save_money(client, "999", settled=False)
+
+    goals = client.get("/api/goals").json()
+
+    assert goals["history"] == [
+        {
+            "entry_id": cash["id"],
+            "date": "2027-01-12",
+            "goal": None,
+            "saved_from": None,
+            "account": "Dinheiro",
+            "amount": "50.00",
+        },
+        {
+            "entry_id": salary["id"],
+            "date": "2027-01-10",
+            "goal": "Apê",
+            "saved_from": "Conta do Itaú",
+            "account": "Nubank",
+            "amount": "200.00",
+        },
+    ]
+    assert goals["accounts"] == [
+        {"account": "Nubank", "total": "200.00"},
+        {"account": "Dinheiro", "total": "50.00"},
+        {"account": None, "total": "7.00"},
+    ]
+    assert goals["total"] == "257.00"
+    before = client.get("/api/goals?month=2026-12").json()
+    assert (before["history"], before["total"]) == ([], "7.00")
+
+
+def test_accumulated_money_is_saved_without_leaving_the_month(
+    client: TestClient, db: Session
+) -> None:
+    save_money(client, "300", kind="opening_balance", payment_method="Nubank")
+    save_money(client, "40", saved_from="Conta do Itaú", payment_method="Nubank")
+
+    goals = client.get("/api/goals").json()
+    assert {item["amount"]: item["saved_from"] for item in goals["history"]} == {
+        "300.00": "Dinheiro acumulado",
+        "40.00": "Conta do Itaú",
+    }
+    assert goals["accounts"] == [{"account": "Nubank", "total": "340.00"}]
+
+    january = date(2027, 1, 1)
+    entries, settled = repository.load_entries(db), repository.load_settled(db)
+    assert money_timeline(entries, settled, january, january)[january].saved == 40
+
+
+def test_investments_appear_without_a_goal(client: TestClient) -> None:
+    client.put("/api/investments", json={"initial_balance": "20"})
+    for kind, amount, start in (("investment", "300", "2027-01"), ("redemption", "100", "2027-02")):
+        save_money(client, amount, kind=kind, category="Investimentos", start_month=start)
+
+    def values(path: str) -> tuple[str, str]:
+        goals = client.get(path).json()
+        assert goals["accounts"] == [{"account": None, "total": goals["total"]}]
+        return goals["without_goal"], goals["total"]
+
+    assert values("/api/goals") == ("220.00", "220.00")
+    assert values("/api/goals?month=2027-01") == ("320.00", "320.00")
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {},
+        {"kind": "income", "category": "Salário"},
+        {"kind": "opening_balance", "category": "Meta: Casa"},
+        {"kind": "investment", "category": "Investimentos"},
+    ],
+)
+def test_saved_from_is_refused_in_expenses(client: TestClient, changes: dict[str, Any]) -> None:
+    data = payload(**changes)
+    response = client.post("/api/entries", json=data | {"saved_from": "Conta do Itaú"})
+    assert response.status_code == 422
+    assert "Só aportes" in response.json()["detail"][0]["msg"]
+    assert client.post("/api/entries", json=data).status_code == 201
+
+
+@pytest.mark.parametrize("saved_from", [" ", "x" * 81, "Dinheiro acumulado"])
+def test_invalid_saved_from_is_refused(client: TestClient, saved_from: str) -> None:
+    data = payload(kind="contribution", category="Meta: Casa", saved_from=saved_from)
+    assert client.post("/api/entries", json=data).status_code == 422
+
+
+def test_editing_without_the_origin_keeps_it(client: TestClient) -> None:
+    """The form of the current site does not know the field."""
+    data = save_money(client, "10", saved_from="Conta do Itaú")
+    url = f"/api/entries/{data['id']}"
+    old_form = {key: value for key, value in data.items() if key != "saved_from"}
+
+    assert client.put(url, json=old_form | {"amount": "20"}).json()["saved_from"] == "Conta do Itaú"
+    assert client.put(url, json=data | {"saved_from": None}).json()["saved_from"] is None
+    client.put(url, json=data)
+    changed = client.put(url, json=old_form | {"kind": "opening_balance"})
+    assert changed.json()["saved_from"] is None
 
 
 def test_refund_is_confirmed_apart_from_the_payment(client: TestClient) -> None:

@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
@@ -18,4 +18,6 @@ class FakeEntry:
     person: str | None = None
     day: int = 5
     occurred_on: date | None = None
+    saved_from: str | None = None
+    created_at: datetime = datetime(2027, 1, 1, tzinfo=UTC)
     id: UUID = field(default_factory=uuid4)

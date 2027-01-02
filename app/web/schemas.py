@@ -21,6 +21,7 @@ from app.domain.enums import (
     EntryKind,
     is_valid_category,
 )
+from app.domain.goals import ACCUMULATED
 from app.domain.months import first_day, format_month, parse_month
 from app.domain.schedule import REPEATING_KINDS
 
@@ -33,6 +34,7 @@ Month = Annotated[
 Amount = Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=2)]
 AmountOrZero = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+Day = Annotated[date, Field(ge=date(2000, 1, 1), le=date(2100, 12, 31))]
 
 
 class Credentials(BaseModel):
@@ -61,7 +63,8 @@ class EntryData(BaseModel):
     total_months: int | None = Field(default=None, ge=1, le=120)
     paid_before: int = Field(default=0, ge=0)
     person: ShortText | None = None
-    occurred_on: date | None = Field(default=None, ge=date(2000, 1, 1), le=date(2100, 12, 31))
+    occurred_on: Day | None = None
+    saved_from: ShortText | None = None
 
     @model_validator(mode="after")
     def check_kind_rules(self) -> Self:
@@ -85,6 +88,11 @@ class EntryData(BaseModel):
                 raise ValueError("Este tipo acontece uma única vez.")
         if self.occurred_on is not None and self.kind in REPEATING_KINDS:
             raise ValueError("Lançamentos fixos acontecem todo mês, sem uma data única.")
+        if self.saved_from is not None:
+            if self.kind is not EntryKind.CONTRIBUTION:
+                raise ValueError("Só aportes dizem de onde saiu o dinheiro.")
+            if self.saved_from == ACCUMULATED:
+                raise ValueError("Dinheiro acumulado entra como saldo inicial, não como aporte.")
         return self
 
 
@@ -255,6 +263,7 @@ class GoalIn(BaseModel):
     name: ShortText
     target: Amount | None
     initial: AmountOrZero = Decimal(0)
+    monthly: Amount | None = None
 
 
 class InvestmentConfigData(BaseModel):
@@ -267,13 +276,33 @@ class GoalOut(BaseModel):
     target: Decimal | None
     initial: Decimal
     saved: Decimal
+    monthly: Decimal | None
+    remaining: Decimal | None
+    percent: int | None
+    months_left: int | None
+
+
+class AccountTotal(BaseModel):
+    account: str | None  # None when it is unknown.
+    total: Decimal
+
+
+class SavingOut(BaseModel):
+    entry_id: UUID
+    date: date
+    goal: str | None  # None when it was saved without a goal.
+    saved_from: str | None
+    account: str | None
+    amount: Decimal
 
 
 class GoalsOut(BaseModel):
     goals: list[GoalOut]
-    without_goal: Decimal
+    without_goal: Decimal  # With what is invested.
     total: Decimal
     completed: int
+    accounts: list[AccountTotal]
+    history: list[SavingOut]
 
 
 class KindOption(BaseModel):

@@ -9,10 +9,12 @@ from decimal import Decimal
 from typing import Annotated, Any, Literal
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic.alias_generators import to_camel
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from app.domain.cards import card_key
 from app.domain.enums import (
     EXPENSE_CATEGORIES,
     EXPENSE_KINDS,
@@ -32,16 +34,18 @@ from app.domain.months import due_date, first_day, format_month
 from app.domain.schedule import REPEATING_KINDS, occurrence_count, occurrence_offset
 from app.persistence import repository
 from app.persistence.models import (
+    Card,
     CategoryLimit,
     Entry,
     Goal,
     InvestmentConfig,
+    InvoicePayment,
     Reimbursement,
     Settlement,
     VoucherConfig,
     VoucherCreditRow,
 )
-from app.web.schemas import AmountOrZero, EntryData, Month, ShortText
+from app.web.schemas import AmountOrZero, CardIn, Day, EntryData, Month, ShortText
 
 FORMAT = "samyllab-finance-v1"
 MAX_BYTES = 2_000_000
@@ -94,6 +98,11 @@ class Record(BaseModel):
     occurredOn: date | None = None
     # Only in our files: the Pix transaction, which keeps its receipt from being saved twice.
     pixId: str | None = Field(default=None, pattern=r"^E[0-9]{20}[A-Za-z0-9]{11}$")
+    # Only in our files: where the money of a contribution came from.
+    savedFrom: ShortText | None = None
+    # Only in our files: the day of each confirmation, by month, when it is known.
+    paidOn: dict[Month, Day] = {}
+    reimbursedOn: dict[Month, Day] = {}
 
 
 class GoalRecord(BaseModel):
@@ -102,6 +111,21 @@ class GoalRecord(BaseModel):
     target: AmountOrZero = Decimal(0)
     initial: AmountOrZero = Decimal(0)
     category: str = ""
+    # Only in our files. Zero means none, as in the target.
+    monthly: AmountOrZero | None = None
+
+
+class CardRecord(CardIn):
+    model_config = ConfigDict(alias_generator=to_camel)
+
+    payment_method: str
+    inactive_since: Day | None = None
+
+
+class InvoicePaymentRecord(BaseModel):
+    card: str
+    month: Month
+    paidOn: Day | None = None  # None when it was paid on an unknown day.
 
 
 class Alelo(BaseModel):
@@ -135,6 +159,9 @@ class BackupFile(BaseModel):
     investInitial: AmountOrZero = Decimal(0)
     limits: Annotated[list[Limit], Field(max_length=100)] = []
     source: Source | None = None
+    # Only in our files. None in the ones from before the cards, which say nothing about them.
+    cards: Annotated[list[CardRecord], Field(max_length=300)] | None = None
+    invoicePayments: Annotated[list[InvoicePaymentRecord], Field(max_length=10_000)] | None = None
 
 
 class ImportResult(BaseModel):
@@ -164,6 +191,12 @@ def _explain(error: ValidationError, raw: Any = None) -> str:
             return f"Lançamento {index + 1} (“{title or 'sem título'}”): {reason}"
         case ("goals", int(index), *_):
             return f"Meta {index + 1}: {reason}"
+        case ("cards", int(index), *_):
+            item = raw["cards"][index]
+            name = item.get("name") if isinstance(item, dict) else None
+            return f"Cartão {index + 1} (“{name or 'sem nome'}”): {reason}"
+        case ("invoicePayments", int(index), *_):
+            return f"Fatura paga {index + 1}: {reason}"
     return f"No arquivo, {reason}"
 
 
@@ -185,6 +218,8 @@ def read_backup(content: bytes) -> BackupFile:
 
 # Export
 
+type _Days = dict[str, date | None]  # By month. None when the day is unknown.
+
 
 def export_backup(db: Session) -> str:
     # json only writes floats, so amounts go as marked text and lose the quotes afterwards.
@@ -193,16 +228,20 @@ def export_backup(db: Session) -> str:
     def number(amount: Decimal | None) -> str:
         return f"{mark}{amount or 0}"
 
-    def months_by_entry(table: repository.Confirmation) -> dict[UUID, list[str]]:
-        result: dict[UUID, list[str]] = {}
-        for entry_id, month in sorted(repository.load_settled(db, table), key=lambda i: i[1]):
-            result.setdefault(entry_id, []).append(format_month(month))
+    def days_by_entry(table: repository.Confirmation) -> dict[UUID, _Days]:
+        result: dict[UUID, _Days] = {}
+        for (entry_id, month), day in repository.load_confirmations(db, table).items():
+            result.setdefault(entry_id, {})[format_month(month)] = day
         return result
 
-    settled, reimbursed = months_by_entry(Settlement), months_by_entry(Reimbursement)
+    settled, reimbursed = days_by_entry(Settlement), days_by_entry(Reimbursement)
+    cards = repository.load_cards(db)
+    payments = db.scalars(
+        select(InvoicePayment).order_by(InvoicePayment.month, InvoicePayment.payment_method)
+    )
     goals = list(db.scalars(select(Goal).order_by(Goal.name)))
     records = [
-        _record(entry, settled.get(entry.id, []), reimbursed.get(entry.id, []), number)
+        _record(entry, settled.get(entry.id, {}), reimbursed.get(entry.id, {}), number)
         for entry in repository.load_entries(db)
     ]
     config = db.get(VoucherConfig, 1)
@@ -217,9 +256,24 @@ def export_backup(db: Session) -> str:
                 "title": goal.name,
                 "target": number(goal.target),
                 "initial": number(goal.initial),
+                "monthly": number(goal.monthly),
                 "category": _goal_in_file(goal.category),
             }
             for goal in goals
+        ],
+        "cards": [
+            CardRecord.model_validate(card, from_attributes=True, by_name=True).model_dump(
+                mode="json", by_alias=True
+            )
+            for card in cards
+        ],
+        "invoicePayments": [
+            {
+                "card": payment.payment_method,
+                "month": format_month(payment.month),
+                "paidOn": payment.paid_on and payment.paid_on.isoformat(),
+            }
+            for payment in payments
         ],
         "alelo": {
             "start": format_month(config.start_month if config else first_day(date.today())),
@@ -241,7 +295,7 @@ def export_backup(db: Session) -> str:
                 + [_goal_in_file(goal.category) for goal in goals]
             )
         ),
-        "accounts": list(PaymentMethod),
+        "accounts": list(dict.fromkeys([*PaymentMethod, *(card.payment_method for card in cards)])),
         "limits": [
             {"category": limit.category, "amount": number(limit.amount)}
             for limit in db.scalars(select(CategoryLimit).order_by(CategoryLimit.category))
@@ -256,9 +310,7 @@ def _goal_in_file(category: str) -> str:
     return GOAL_NAMES_IN_FILE.get(category) or category.removeprefix(GOAL_PREFIX)
 
 
-def _record(
-    entry: Entry, paid: list[str], reimbursed: list[str], number: Callable
-) -> dict[str, Any]:
+def _record(entry: Entry, paid: _Days, reimbursed: _Days, number: Callable) -> dict[str, Any]:
     start = due_date(entry.start_month, entry.day)
     category = _goal_in_file(entry.category) if entry.kind in SAVING_KINDS else entry.category
     record = {
@@ -272,8 +324,8 @@ def _record(
         "months": occurrence_count(entry) or NO_END,
         "paidBefore": entry.paid_before,
         "totalInstallments": entry.total_months if entry.kind is EntryKind.INSTALLMENT else 0,
-        "paid": paid,
-        "reimbursed": reimbursed,
+        "paid": list(paid),
+        "reimbursed": list(reimbursed),
         "person": entry.person or "",
     }
     if entry.source:
@@ -284,6 +336,12 @@ def _record(
         record["occurredOn"] = entry.occurred_on.isoformat()
     if entry.pix_id:
         record["pixId"] = entry.pix_id
+    if entry.saved_from:
+        record["savedFrom"] = entry.saved_from
+    for name, days in (("paidOn", paid), ("reimbursedOn", reimbursed)):
+        known = {month: day.isoformat() for month, day in days.items() if day}
+        if known:
+            record[name] = known
     return record
 
 
@@ -343,6 +401,8 @@ def _translate_goals(goals: list[GoalRecord], translation: _Translation) -> dict
         result[category] = Goal(
             category=category, name=goal.title, target=goal.target or None, initial=goal.initial
         )
+        if goal.monthly is not None:  # Left unset, a merge keeps the one that is stored.
+            result[category].monthly = goal.monthly or None
         translation.goals.setdefault(name, category)
     return result
 
@@ -368,12 +428,15 @@ def _translate_record(record: Record, translation: _Translation) -> Entry:
         total = record.paidBefore + record.months
     elif kind in (EntryKind.FIXED, EntryKind.FIXED_INCOME) and record.months != NO_END:
         total = record.months
+    method: str | None = translation.method(record.method or PaymentMethod.OTHER)
+    if method == PaymentMethod.OTHER and kind not in EXPENSE_KINDS:
+        method = None  # The file always has a method, and only expenses need one.
     try:
         data = EntryData(
             kind=kind,
             description=record.title,
             category=translation.category(kind, record.category, record.method),
-            payment_method=translation.method(record.method or PaymentMethod.OTHER),
+            payment_method=method,
             amount=record.amount,
             start_month=first_day(record.date),
             day=record.day or record.date.day,
@@ -381,6 +444,7 @@ def _translate_record(record: Record, translation: _Translation) -> Entry:
             paid_before=record.paidBefore if kind is EntryKind.INSTALLMENT else 0,
             person=person,
             occurred_on=record.occurredOn,
+            saved_from=record.savedFrom,
         )
     except ValidationError as error:
         raise BackupError(f"“{record.title}”: {_explain(error)}") from error
@@ -392,6 +456,28 @@ def _translate_record(record: Record, translation: _Translation) -> Entry:
         pix_id=record.pixId,
         **data.model_dump(),
     )
+
+
+def _translate_cards(cards: list[CardRecord]) -> dict[str, Card]:
+    result: dict[str, Card] = {}
+    for card in cards:
+        key = card.payment_method
+        if card_key(key, ()) != key:
+            raise BackupError(f"O cartão “{card.name}” não pode ter o código “{key}”.")
+        if key in result:
+            raise BackupError(f"O arquivo tem cartões repetidos: “{card.name}”.")
+        # What the file does not say stays unset, and a merge keeps it.
+        result[key] = Card(**card.model_dump(exclude_unset=True))
+    return result
+
+
+def _save_invoice_payments(db: Session, payments: dict[tuple[str, date], date | None]) -> None:
+    for (method, month), paid_on in payments.items():
+        current = db.get(InvoicePayment, (method, month))
+        if current is None:
+            db.add(InvoicePayment(payment_method=method, month=month, paid_on=paid_on))
+        else:
+            current.paid_on = paid_on or current.paid_on
 
 
 def _signature(entry: Entry) -> tuple[Any, ...]:
@@ -419,9 +505,21 @@ def import_backup(
     Replacing leaves only what is in the file. Otherwise, records with the same id are updated,
     new ones are added and the rest stays as it is.
     """
+    cards = _translate_cards(file.cards or [])
+    known_cards = set(cards)
+    if not replace or file.cards is None:
+        known_cards.update(db.scalars(select(Card.payment_method)))
     translation = _Translation(
-        voucher_rule=file.categorySet != CATEGORY_SET, methods=repository.payment_methods(db)
+        voucher_rule=file.categorySet != CATEGORY_SET, methods={*PaymentMethod, *known_cards}
     )
+    payments: dict[tuple[str, date], date | None] = {}
+    for payment in file.invoicePayments or []:
+        if payment.card in known_cards:
+            payments[payment.card, payment.month] = payment.paidOn
+        else:
+            translation.warn(
+                f"As faturas pagas de “{payment.card}” ficam de fora: o cartão não existe aqui."
+            )
     goals = _translate_goals(file.goals, translation)
     if not replace:
         for category in db.scalars(select(Goal.category)):
@@ -437,12 +535,12 @@ def import_backup(
             raise BackupError(f"O arquivo repete o Pix de “{record.title}”.")
         pix_ids.add(entry.pix_id)
         entries[entry.id] = entry
-        for table, months in (
-            (Settlement, record.paid),
-            (Reimbursement, record.reimbursed if entry.person else []),
+        for table, months, days in (
+            (Settlement, record.paid, record.paidOn),
+            (Reimbursement, record.reimbursed if entry.person else [], record.reimbursedOn),
         ):
             confirmations += [
-                table(entry_id=entry.id, month=month)
+                table(entry_id=entry.id, month=month, settled_on=days.get(month))
                 for month in set(months)
                 if occurrence_offset(entry, month) is not None
             ]
@@ -474,9 +572,11 @@ def import_backup(
                     )
         _settle_pix_ids(entries, current, translation)
         for id_, entry in entries.items():
-            # Files from before this date existed do not erase it.
+            # Files from before these fields existed do not erase them.
             if id_ in current and entry.kind not in REPEATING_KINDS:
                 entry.occurred_on = entry.occurred_on or current[id_].occurred_on
+            if id_ in current and entry.kind is EntryKind.CONTRIBUTION:
+                entry.saved_from = entry.saved_from or current[id_].saved_from
     result = ImportResult(
         name=(file.source and file.source.name) or "Backup financeiro",
         entries=len(entries),
@@ -503,14 +603,23 @@ def import_backup(
             VoucherCreditRow,
         ):
             db.execute(delete(table))
+        if file.cards is not None:
+            db.execute(delete(Card))  # Their payments go along.
+        if file.invoicePayments is not None:
+            db.execute(delete(InvoicePayment))
         db.expunge_all()
     else:
         for table in (Settlement, Reimbursement):
+            days = repository.load_confirmations(db, table)
+            for row in confirmations:
+                if isinstance(row, table):
+                    row.settled_on = row.settled_on or days.get((row.entry_id, row.month))
             db.execute(delete(table).where(table.entry_id.in_(entries)))
-    for row in (*entries.values(), *goals.values()):
+    for row in (*entries.values(), *goals.values(), *cards.values()):
         db.merge(row)
     db.flush()
     db.add_all(confirmations)
+    _save_invoice_payments(db, payments)
     # A record can mention one of the first goals without the file listing it.
     for category in {entry.category for entry in entries.values() if entry.kind in SAVING_KINDS}:
         if category != Category.SAVED_NO_GOAL and db.get(Goal, category) is None:

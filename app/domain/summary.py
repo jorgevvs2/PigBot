@@ -169,23 +169,31 @@ def summarize_month(
     return summary
 
 
+def confirmed_savings[E: EntryLike](
+    entries: Iterable[E], settled: Settled, until: date | None = None
+) -> list[E]:
+    """What was put in the goals, or saved without one, up to the given month."""
+    return [
+        entry
+        for entry in entries
+        if entry.kind in SAVING_KINDS
+        and (until is None or entry.start_month <= until)
+        and (entry.id, entry.start_month) in settled
+    ]
+
+
 def saved_by_category(
     entries: Iterable[EntryLike], settled: Settled, until: date | None = None
 ) -> dict[str, Decimal]:
     """Confirmed savings of each goal, up to the given month."""
     saved: dict[str, Decimal] = defaultdict(lambda: ZERO)
-    for entry in entries:
-        if (
-            entry.kind in SAVING_KINDS
-            and (until is None or entry.start_month <= until)
-            and (entry.id, entry.start_month) in settled
-        ):
-            saved[entry.category] += entry.amount
+    for entry in confirmed_savings(entries, settled, until):
+        saved[entry.category] += entry.amount
     return saved
 
 
 def invested_balance(
-    entries: Iterable[EntryLike], settled: Settled, initial: Decimal, until: date
+    entries: Iterable[EntryLike], settled: Settled, initial: Decimal, until: date | None = None
 ) -> Decimal:
     """Confirmed movements on top of what was already invested, up to the given month."""
     signs = {EntryKind.INVESTMENT: 1, EntryKind.YIELD: 1, EntryKind.REDEMPTION: -1}
@@ -194,7 +202,7 @@ def invested_balance(
             signs[entry.kind] * entry.amount
             for entry in entries
             if entry.kind in signs
-            and entry.start_month <= until
+            and (until is None or entry.start_month <= until)
             and (entry.id, entry.start_month) in settled
         ),
         ZERO,
