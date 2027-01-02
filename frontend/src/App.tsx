@@ -13,6 +13,7 @@ import { currentMonth } from "./format";
 import { useArrivals } from "./motion";
 import { FinancePage } from "./pages/FinancePage";
 import { HomePage } from "./pages/home/HomePage";
+import { LedgerPage } from "./pages/ledger/LedgerPage";
 import { LoginPage } from "./pages/LoginPage";
 import { PanelHost } from "./panels/PanelHost";
 import { isShownMonth, monthOf, newAddressOf, pageOf, pathOf } from "./routes";
@@ -122,7 +123,7 @@ function Site() {
 function MonthPage({ page }: { page: "" | "movimentacoes" }) {
   const { month = "" } = useParams();
   if (!isShownMonth(month)) return <Navigate to={pathOf(currentMonth(), page)} replace />;
-  return page === "" ? <Home month={month} /> : <FinancePage page={page} month={month} />;
+  return page === "" ? <Home month={month} /> : <Ledger month={month} />;
 }
 
 function Home({ month }: { month: string }) {
@@ -136,6 +137,16 @@ function Home({ month }: { month: string }) {
   // While another month loads, the one before stays, with its own name.
   const shown = data.data.money.month;
   return <HomePage month={shown} data={data.data} now={now.data} cards={cards.data} />;
+}
+
+function Ledger({ month }: { month: string }) {
+  const data = useGet<MonthData>(`months/${month}`);
+  const cards = useGet<Card[]>("cards");
+  const failed = [data, cards].find((query) => query.error);
+  if (failed || !data.data || !cards.data) {
+    return <div className="legacy">{failed ? <LoadError query={failed} /> : <Loading />}</div>;
+  }
+  return <LedgerPage month={data.data.money.month} data={data.data} cards={cards.data} />;
 }
 
 function OldAddress() {

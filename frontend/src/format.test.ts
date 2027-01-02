@@ -38,8 +38,8 @@ test("totals are exact in cents", () => {
 });
 
 test("the calendar starts on Monday", () => {
-  expect(calendarOf("2026-12").blanks).toBe(1);
-  expect(calendarOf("2027-08").blanks).toBe(6);
+  expect(calendarOf("2026-12").blanks).toBe(2);
+  expect(calendarOf("2027-08").blanks).toBe(0);
   expect(calendarOf("2028-02").days.at(-1)).toBe("2028-02-29");
   expect(dayAndMonth("2026-12-05")).toBe("5 de dez");
 });

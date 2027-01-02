@@ -65,12 +65,12 @@ export function dayAndMonth(date: string): string {
   return `${Number(date.slice(8))} de ${nameOfMonth(date.slice(0, 7)).slice(0, 3)}`;
 }
 
-/** Every date of the month, and how many days of the first week (from Monday) come before it. */
+/** Every date of the month, and how many days of the first week (from Sunday) come before it. */
 export function calendarOf(month: string): { blanks: number; days: string[] } {
   const [year, number] = [Number(month.slice(0, 4)), Number(month.slice(5, 7))];
   const length = new Date(Date.UTC(year, number, 0)).getUTCDate();
   return {
-    blanks: (new Date(Date.UTC(year, number - 1, 1)).getUTCDay() + 6) % 7,
+    blanks: new Date(Date.UTC(year, number - 1, 1)).getUTCDay(),
     days: Array.from({ length }, (_, i) => `${month}-${String(i + 1).padStart(2, "0")}`),
   };
 }

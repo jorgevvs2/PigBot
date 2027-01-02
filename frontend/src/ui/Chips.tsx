@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Slider } from "./Slider";
 
 interface Option<T> {
   value: T;
@@ -52,6 +53,7 @@ export function Switch<T extends string>({
 }: Props<T> & { className: string }) {
   return (
     <div className={className} role="group" aria-label={label}>
+      <Slider value={value as string} />
       {options.map((option) => (
         <button
           key={option.value}
