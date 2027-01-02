@@ -8,6 +8,27 @@
   fill: currentColor;
 }
 
+/* On touch screens, what is pressed reaches 44 x 44 px around the center, and the look is the same.
+   Neighbors need enough space between them, or the last one takes part of the other. */
+@media (pointer: coarse) {
+  .tap,
+  .action-button,
+  .outline-button,
+  .text-button {
+    position: relative;
+  }
+
+  :is(.tap, .action-button, .outline-button, .text-button)::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    translate: -50% -50%;
+  }
+}
+
 /* A page fills the window, so that the footer starts below it. */
 .page {
   display: flex;

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import page from "../index.html?raw";
+import tokens from "./styles/tokens.css?raw";
 
 const inline = /<script>([\s\S]*?)<\/script>/.exec(page)![1]!;
 const origin = {} as DOMRect;
@@ -72,6 +73,14 @@ test("the theme survives a reload, and the device no longer changes it", async (
   device.change(true);
   device.change(false);
   expect(root.dataset.tema).toBe("escuro");
+});
+
+test("the browser bar has the color of the page in tokens.css", async () => {
+  const [light, dark] = [...tokens.matchAll(/--pag: (#\w+)/g)].map((match) => match[1]);
+  const { toggleTheme } = await load();
+  expect(bar.content).toBe(light);
+  toggleTheme(origin);
+  expect(bar.content).toBe(dark);
 });
 
 test("blocked storage does not break it, and the choice lasts while the page is open", async () => {

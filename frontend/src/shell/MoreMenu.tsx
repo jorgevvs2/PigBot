@@ -44,7 +44,7 @@ export function MoreMenu({ items }: { items: MoreItem[] }) {
         if (next && !event.currentTarget.contains(next)) setOpen(false);
       }}
     >
-      <button ref={button} aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button ref={button} className="tap" aria-expanded={open} onClick={() => setOpen(!open)}>
         Mais
       </button>
       {open && (

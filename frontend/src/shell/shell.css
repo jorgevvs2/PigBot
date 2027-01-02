@@ -122,6 +122,7 @@
   display: flex;
   align-items: center;
   gap: 11px;
+  width: 100%;
   min-height: 44px;
   padding: 0 12px;
   border-radius: 12px;
@@ -244,6 +245,10 @@
     gap: 6px;
   }
 
+  .site-header {
+    gap: 8px;
+  }
+
   .theme-toggle {
     width: 48px;
     height: 48px;
@@ -308,6 +313,28 @@
 
   .mobile-nav a[aria-current] .symbol {
     scale: 1.1;
+  }
+}
+
+@media (max-width: 359px) {
+  .site-header {
+    padding-inline: 12px;
+  }
+
+  .site-header .logo {
+    width: 88px;
+  }
+
+  .header-actions {
+    gap: 2px;
+  }
+
+  .new-entry {
+    padding: 0 14px;
+  }
+
+  .mobile-nav a {
+    font-size: 11px;
   }
 }
 
@@ -440,6 +467,21 @@
   .site-footer .rights span {
     display: block;
     margin-bottom: 8px;
+  }
+}
+
+/* Touch screens: links that are one below the other need real space, not only a larger area. */
+@media (pointer: coarse) {
+  .demo-strip a,
+  .site-footer a:not(.logo) {
+    display: inline-flex;
+    align-items: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .demo-strip {
+    padding-block: 0;
   }
 }
 

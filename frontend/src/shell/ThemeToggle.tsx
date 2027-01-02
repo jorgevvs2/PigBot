@@ -5,7 +5,7 @@ export function ThemeToggle() {
   const { dark, toggle } = useTheme();
   return (
     <button
-      className="theme-toggle"
+      className="theme-toggle tap"
       aria-label={dark ? "Mudar para o modo claro" : "Mudar para o modo escuro"}
       onClick={(event) => toggle(event.currentTarget.getBoundingClientRect())}
     >

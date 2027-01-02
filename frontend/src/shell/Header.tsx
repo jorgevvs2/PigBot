@@ -31,6 +31,7 @@ export function Header({ month, page, more }: Props) {
           {PAGES.map(({ path, name }) => (
             <Link
               key={path}
+              className="tap"
               to={pathOf(month, path)}
               aria-current={path === page ? "page" : undefined}
             >

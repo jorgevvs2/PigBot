@@ -30,6 +30,7 @@
 h3 {
   margin: 1em 0;
   font-size: 1.17em;
+  font-weight: 700;
   letter-spacing: normal;
   line-height: inherit;
 }
@@ -1580,10 +1581,6 @@ form {
 
 & {
   --spring: cubic-bezier(0.2, 0.8, 0.25, 1);
-}
-
-.page {
-  animation: page-in 0.28s ease-out;
 }
 
 [data-arrived] {
